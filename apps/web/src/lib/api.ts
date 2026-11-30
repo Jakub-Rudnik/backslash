@@ -109,8 +109,8 @@ export const api = {
   },
 };
 
-export function pdfUrl(projectId: string, jobId: string) {
-  return `${API_BASE}${project(projectId)}/compile/${jobId}/pdf`;
+export function pdfUrl(projectId: string, hash: string) {
+  return `${API_BASE}${project(projectId)}/pdf/${hash}`;
 }
 
 export async function uploadBlob(projectId: string, data: Blob): Promise<UploadedBlob> {

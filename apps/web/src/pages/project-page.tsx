@@ -47,7 +47,6 @@ import { mod, useShortcut } from "@/hooks/use-shortcut";
 import { api, ApiError, pdfUrl } from "@/lib/api";
 import { downloadProjectZip } from "@/features/files/zip-export";
 
-const PDF_MAX_AGE_MS = 50 * 60_000;
 const ZOOM_STEPS = [0.5, 0.75, 1, 1.25, 1.5, 2, 3];
 const DEFAULT_ZOOM_STEP = 2;
 
@@ -126,7 +125,7 @@ function ProjectEditor({
 
   const fileBase = name.replace(/[^\w.-]+/g, "-") || "project";
   const [zoomStep, setZoomStep] = useState(DEFAULT_ZOOM_STEP);
-  const pdf = build.pdf?.jobId ? pdfUrl(projectId, build.pdf.jobId) : null;
+  const pdf = build.pdf?.pdfHash ? pdfUrl(projectId, build.pdf.pdfHash) : null;
 
   function downloadZip() {
     downloadProjectZip(projectId, project.files, `${fileBase}.zip`).catch((err: unknown) =>
@@ -208,13 +207,11 @@ function ProjectEditor({
     if (ready) void run();
   }
   const compileNow = useEffectEvent(compile);
-  const pdfIsFresh = useEffectEvent(
-    () => !!build.pdf && Date.now() - build.pdf.at < PDF_MAX_AGE_MS,
-  );
+  const hasPdf = useEffectEvent(() => !!build.pdf);
 
   useEffect(() => {
     // oxlint-disable-next-line react/set-state-in-effect
-    if (synced && !pdfIsFresh()) void compileNow();
+    if (synced && !hasPdf()) void compileNow();
   }, [synced]);
 
   useShortcut(

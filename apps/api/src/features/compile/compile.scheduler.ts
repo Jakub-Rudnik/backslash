@@ -20,6 +20,8 @@ export type SchedulerDeps = {
   nextSeq: (projectId: string) => Promise<number | null>;
   prepare: (projectId: string) => Promise<CompileRequest>;
   backend: CompileBackend;
+  /** keeps the PDF of a successful job as the project's PDF, returns its hash */
+  savePdf: (projectId: string, jobId: string) => Promise<string>;
   publish: (projectId: string, build: SharedBuild) => Promise<void>;
   /** keeps usage stats of every compile that ran */
   record: (compile: CompileRecord) => Promise<void>;
@@ -38,6 +40,7 @@ export function compileScheduler({
   nextSeq,
   prepare,
   backend,
+  savePdf,
   publish,
   record,
   log,
@@ -48,7 +51,7 @@ export function compileScheduler({
     const at = Date.now();
     const fail = (message: string): SharedBuild => ({
       seq,
-      jobId: null,
+      pdfHash: null,
       status: "error",
       errors: [{ file: null, line: null, message }],
       by: by.name,
@@ -61,7 +64,7 @@ export function compileScheduler({
       const result = await backend.run(projectId, await prepare(projectId));
       build = {
         seq,
-        jobId: result.jobId,
+        pdfHash: result.status === "success" ? await savePdf(projectId, result.jobId) : null,
         status: result.status,
         errors: result.errors,
         by: by.name,

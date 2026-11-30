@@ -1,6 +1,6 @@
 import { BlobHash } from "@backslash/shared";
 import { filesMap } from "@backslash/shared/doc";
-import { collabDocuments, projectBlobs, type Db, type Executor } from "@backslash/db";
+import { collabDocuments, projectBlobs, projects, type Db, type Executor } from "@backslash/db";
 import { and, eq, lt, notInArray, sql } from "drizzle-orm";
 import { readdir, rm, stat } from "node:fs/promises";
 import { join } from "node:path";
@@ -15,13 +15,20 @@ export async function lockBlob(tx: Executor, hash: string) {
   await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${hash}, 0))`);
 }
 
+/** True if a project has the file uploaded or as its PDF. */
 export async function isReferenced(db: Executor, hash: string) {
-  const [row] = await db
+  const [upload] = await db
     .select({ hash: projectBlobs.hash })
     .from(projectBlobs)
     .where(eq(projectBlobs.hash, hash))
     .limit(1);
-  return !!row;
+  if (upload) return true;
+  const [pdf] = await db
+    .select({ id: projects.id })
+    .from(projects)
+    .where(eq(projects.pdfHash, hash))
+    .limit(1);
+  return !!pdf;
 }
 
 /** Every hash in the doc's file entries, including entries hidden by a path conflict. */
@@ -98,9 +105,9 @@ async function deleteUnusedFiles(db: Db, dir: string, cutoff: Date) {
 }
 
 /**
- * Removes uploaded files no project uses any more: deleted from a project, left behind by a
- * deleted project or account, or never registered. Files and registrations younger than
- * `graceMs` are kept, so uploads that aren't in a saved doc yet survive.
+ * Removes uploaded files and PDFs no project uses any more: deleted from a project, replaced by a
+ * newer PDF, left behind by a deleted project or account, or never registered. Files and
+ * registrations younger than `graceMs` are kept, so uploads that aren't in a saved doc yet survive.
  */
 export async function collectGarbage(db: Db, dir: string, graceMs: number) {
   const cutoff = new Date(Date.now() - graceMs);
