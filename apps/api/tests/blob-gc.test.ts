@@ -16,6 +16,7 @@ import * as Y from "yjs";
 import { buildApp } from "../src/app.ts";
 import { collectGarbage } from "../src/features/blobs/blob.gc.ts";
 import type { CompileBackend } from "../src/features/compile/compile.backend.ts";
+import { savePdf } from "../src/features/compile/compile.service.ts";
 import { memoryRateLimits } from "../src/lib/rate-limit.ts";
 
 const DB_URL =
@@ -29,7 +30,6 @@ let cookie: string;
 
 const unused: CompileBackend = {
   run: () => Promise.reject(new Error("unused")),
-  projectOf: async () => null,
   pdfPath: () => "",
 };
 
@@ -193,6 +193,29 @@ test("collects files no project uses and keeps the ones in use", async () => {
     (await request({ method: "GET", url: `/api/projects/${kept}/blobs/${sha256(used)}` }))
       .statusCode,
   ).toBe(200);
+});
+
+test("keeps the project's PDF, collects the one it replaced and doesn't count it as storage", async () => {
+  const project = await createProject();
+  const storage = await storageUsed();
+  const compiled = async (content: string) => {
+    const path = join(blobDir, `.tmp-compiled-${crypto.randomUUID()}`);
+    await writeFile(path, content);
+    return savePdf(db, blobDir, project, path);
+  };
+  const replaced = await compiled(unique("first PDF"));
+  const current = await compiled(unique("second PDF"));
+  await backdate(null, replaced, current);
+
+  await collectGarbage(db, blobDir, HOUR);
+
+  expect(await exists(replaced)).toBe(false);
+  expect(await exists(current)).toBe(true);
+  expect(await storageUsed()).toBe(storage);
+  const pdf = (hash: string) =>
+    request({ method: "GET", url: `/api/projects/${project}/pdf/${hash}` });
+  expect((await pdf(current)).statusCode).toBe(200);
+  expect((await pdf(replaced)).statusCode).toBe(404);
 });
 
 test("a re-upload keeps a file that is collected concurrently", async () => {

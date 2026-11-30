@@ -32,9 +32,9 @@ function setup() {
                 : resolve({ jobId: `job-${runs.length}`, status: "success", log: "", errors: [] }),
           });
         }),
-      projectOf: async () => null,
       pdfPath: () => "",
     },
+    savePdf: async (_projectId, jobId) => `pdf-of-${jobId}`,
     publish: async (_projectId, build) => void published.push(build),
     record: async (compile) => void records.push(compile),
     log,
@@ -71,9 +71,9 @@ test("requests during a compile collapse into one more compile of the latest sta
   runs[1]!.finish();
 
   await expect.poll(() => published.length).toBe(2);
-  expect(published.map((b) => [b.seq, b.by, b.status])).toEqual([
-    [1, "Ann", "success"],
-    [2, "Bob", "success"],
+  expect(published.map((b) => [b.seq, b.by, b.status, b.pdfHash])).toEqual([
+    [1, "Ann", "success", "pdf-of-job-1"],
+    [2, "Bob", "success", "pdf-of-job-2"],
   ]);
   expect(runs).toHaveLength(2);
 });
@@ -96,7 +96,7 @@ test("failures are published as error results and don't block the next compile",
   runs[1]!.finish(new CompileInputError("Add a .tex file to compile"));
 
   await expect.poll(() => published.length).toBe(2);
-  expect(published.map((b) => [b.status, b.jobId, b.errors[0]?.message])).toEqual([
+  expect(published.map((b) => [b.status, b.pdfHash, b.errors[0]?.message])).toEqual([
     ["error", null, "Compilation timed out"],
     ["error", null, "Add a .tex file to compile"],
   ]);

@@ -31,8 +31,13 @@ export const projects = pgTable(
     createdAt: createdAt(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
     compileSeq: integer("compile_seq").notNull().default(0),
+    /** blob of the PDF of the last successful compile */
+    pdfHash: text("pdf_hash"),
   },
-  (t) => [index("projects_owner_id_idx").on(t.ownerId)],
+  (t) => [
+    index("projects_owner_id_idx").on(t.ownerId),
+    index("projects_pdf_hash_idx").on(t.pdfHash),
+  ],
 );
 
 export const projectMembers = pgTable(

@@ -7,11 +7,9 @@ export class CompileTimeoutError extends Error {}
 
 export type CompileResponse = CompileResult & { jobId: string };
 
-/** Runs compiles and knows which project a job (and its PDF) belongs to. */
+/** Runs compiles; a job's output is only kept for a while after it finishes. */
 export type CompileBackend = {
   run(projectId: string, request: CompileRequest): Promise<CompileResponse>;
-  /** project of a finished job, null if unknown or expired */
-  projectOf(jobId: string): Promise<string | null>;
   pdfPath(jobId: string): string;
 };
 
@@ -35,10 +33,6 @@ export function queueBackend(
         if (state === "waiting" || state === "active") throw new CompileTimeoutError();
         throw err;
       }
-    },
-    async projectOf(jobId) {
-      const job = await queue.getJob(jobId);
-      return job?.data.projectId ?? null;
     },
     pdfPath: (jobId) => join(compileDir, jobId, "output.pdf"),
   };

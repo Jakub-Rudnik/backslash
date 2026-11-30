@@ -1,15 +1,16 @@
-import type { Db } from "@backslash/db";
-import type { CompileStarted } from "@backslash/shared";
+import { projects, type Db } from "@backslash/db";
+import { BlobHash, type CompileStarted } from "@backslash/shared";
+import { eq } from "drizzle-orm";
 import type { FastifyInstance } from "fastify";
 import { createReadStream } from "node:fs";
-import { stat } from "node:fs/promises";
 import * as z from "zod";
 import { requireProject } from "../../lib/access.ts";
 import { rateLimit } from "../../lib/rate-limit.ts";
 import type { RateLimitStore } from "@backslash/db/auth";
 import type { CompileBackend } from "./compile.backend.ts";
+import { blobExists, blobPath } from "../blobs/blob.store.ts";
 import { compileScheduler } from "./compile.scheduler.ts";
-import { buildCompileRequest, nextCompileSeq, recordCompile } from "./compile.service.ts";
+import { buildCompileRequest, nextCompileSeq, recordCompile, savePdf } from "./compile.service.ts";
 import type { BuildPublisher, SnapshotSource } from "./collab.client.ts";
 
 export type CompileRoutesOptions = {
@@ -21,7 +22,7 @@ export type CompileRoutesOptions = {
   limits: RateLimitStore;
 };
 
-const PdfParams = z.object({ jobId: z.uuid() });
+const PdfParams = z.object({ hash: BlobHash });
 
 export async function compileRoutes(
   app: FastifyInstance,
@@ -31,6 +32,7 @@ export async function compileRoutes(
     nextSeq: (projectId) => nextCompileSeq(db, projectId),
     prepare: (projectId) => buildCompileRequest(db, snapshots, blobDir, projectId),
     backend,
+    savePdf: (projectId, jobId) => savePdf(db, blobDir, projectId, backend.pdfPath(jobId)),
     publish,
     record: (compile) => recordCompile(db, compile),
     log: app.log,
@@ -46,24 +48,23 @@ export async function compileRoutes(
     return reply.code(202).send({ seq } satisfies CompileStarted);
   });
 
-  app.get("/projects/:id/compile/:jobId/pdf", async (req, reply) => {
+  /** Only the project's current PDF; its content never changes, so browsers may keep it. */
+  app.get("/projects/:id/pdf/:hash", async (req, reply) => {
     const access = await requireProject(db, req, reply, "viewer");
     if (!access) return reply;
     const params = PdfParams.safeParse(req.params);
-    if (!params.success) return reply.code(400).send({ error: "Invalid job id" });
-    const { jobId } = params.data;
-    if ((await backend.projectOf(jobId)) !== access.projectId) {
-      return reply.code(404).send({ error: "PDF not found" });
-    }
-    const pdfPath = backend.pdfPath(jobId);
-    try {
-      await stat(pdfPath);
-    } catch {
+    if (!params.success) return reply.code(400).send({ error: "Invalid hash" });
+    const { hash } = params.data;
+    const [project] = await db
+      .select({ pdfHash: projects.pdfHash })
+      .from(projects)
+      .where(eq(projects.id, access.projectId));
+    if (project?.pdfHash !== hash || !(await blobExists(blobDir, hash))) {
       return reply.code(404).send({ error: "PDF not found" });
     }
     return reply
       .type("application/pdf")
-      .header("Cache-Control", "private, no-store")
-      .send(createReadStream(pdfPath));
+      .header("Cache-Control", "private, max-age=31536000, immutable")
+      .send(createReadStream(blobPath(blobDir, hash)));
   });
 }

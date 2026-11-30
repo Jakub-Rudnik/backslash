@@ -36,7 +36,6 @@ const compile: CompileBackend = {
     jobs.set(jobId, { projectId, request });
     return { jobId, status: "success", log: "", errors: [] };
   },
-  projectOf: async (jobId) => jobs.get(jobId)?.projectId ?? null,
   pdfPath: () => join(import.meta.dirname, "access.test.ts"),
 };
 
@@ -173,12 +172,12 @@ function expected(who: Who, min: keyof typeof RANK) {
 
 describe("access matrix", () => {
   let hash: string;
-  let jobId: string;
+  let pdfHash: string;
 
   beforeAll(async () => {
     hash = (await uploadBlob(users.owner, projectId, "img")).json<{ hash: string }>().hash;
     createBlobFile(docs.get(projectId)!, "img.png", hash, 3);
-    jobId = (await compileProject(users.owner, projectId)).jobId!;
+    pdfHash = (await compileProject(users.owner, projectId)).pdfHash!;
   });
 
   const endpoints: [string, keyof typeof RANK, () => InjectOptions][] = [
@@ -231,7 +230,7 @@ describe("access matrix", () => {
     [
       "GET pdf",
       "viewer",
-      () => ({ method: "GET", url: `/api/projects/${projectId}/compile/${jobId}/pdf` }),
+      () => ({ method: "GET", url: `/api/projects/${projectId}/pdf/${pdfHash}` }),
     ],
   ];
 
@@ -281,17 +280,17 @@ describe("cross-project isolation", () => {
     createBlobFile(docs.get(other)!, "stolen.png", hash, 14);
     const build = await compileProject(users.stranger, other);
     expect(build.status).toBe("error");
-    expect(build.jobId).toBeNull();
+    expect(build.pdfHash).toBeNull();
     expect(build.errors[0]?.message).toMatch(/stolen\.png/);
     docs.get(other)!.getMap("files").clear();
     seedProject(docs.get(other)!, "x");
   });
 
   test("a PDF of project A can't be read through project B", async () => {
-    const { jobId } = await compileProject(users.owner, projectId);
+    const { pdfHash } = await compileProject(users.owner, projectId);
     const res = await request(users.stranger, {
       method: "GET",
-      url: `/api/projects/${other}/compile/${jobId}/pdf`,
+      url: `/api/projects/${other}/pdf/${pdfHash}`,
     });
     expect(res.statusCode).toBe(404);
   });
@@ -307,8 +306,9 @@ describe("cross-project isolation", () => {
       },
     });
     const { seq } = res.json<{ seq: number }>();
-    const { jobId } = await waitForBuild(projectId, seq);
-    const files = JSON.stringify(jobs.get(jobId!)!.request.files);
+    await waitForBuild(projectId, seq);
+    const job = [...jobs.values()].findLast((j) => j.projectId === projectId);
+    const files = JSON.stringify(job!.request.files);
     expect(files).toContain("from server");
     expect(files).not.toContain("/etc/passwd");
   });
