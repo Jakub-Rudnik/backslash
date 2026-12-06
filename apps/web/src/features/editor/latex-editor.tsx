@@ -86,6 +86,32 @@ function themeExtensions(dark: boolean) {
     : [];
 }
 
+const LINE_WRAP_STORAGE_KEY = "editor-line-wrap";
+
+function readLineWrap() {
+  try {
+    return localStorage.getItem(LINE_WRAP_STORAGE_KEY) !== "off";
+  } catch {
+    return true;
+  }
+}
+
+const lineWrapCompartment = new Compartment();
+
+function lineWrapExtension(on: boolean) {
+  return on ? EditorView.lineWrapping : [];
+}
+
+/** Alt-Z, as in VS Code. The choice is remembered for every project, like the theme. */
+function toggleLineWrap(view: EditorView) {
+  const on = lineWrapCompartment.get(view.state) !== EditorView.lineWrapping;
+  try {
+    localStorage.setItem(LINE_WRAP_STORAGE_KEY, on ? "on" : "off");
+  } catch {}
+  view.dispatch({ effects: lineWrapCompartment.reconfigure(lineWrapExtension(on)) });
+  return true;
+}
+
 const setup = [
   lineNumbers(),
   highlightActiveLineGutter(),
@@ -113,6 +139,7 @@ const setup = [
     ...completionKeymap,
     ...lintKeymap,
     indentWithTab,
+    { key: "Alt-z", run: toggleLineWrap },
   ]),
 ];
 
@@ -150,6 +177,7 @@ export function LatexEditor({
           setup,
           languageCompartment.current.of(languageFor(pathRef.current)),
           readOnlyCompartment.current.of(EditorState.readOnly.of(readOnlyRef.current)),
+          lineWrapCompartment.of(lineWrapExtension(readLineWrap())),
           fullHeight,
           appTheme,
           themeCompartment.current.of(themeExtensions(darkRef.current)),
