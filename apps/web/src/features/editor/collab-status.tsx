@@ -1,7 +1,8 @@
 import { WebSocketStatus } from "@hocuspocus/provider";
 import { cn } from "cn";
+import { Avatar } from "@/components/avatar";
 import type { Peer } from "@/features/editor/use-collab";
-import { initials, type CollabUser } from "@/lib/user";
+import type { CollabUser } from "@/lib/user";
 
 type CollabStatusProps = {
   status: WebSocketStatus;
@@ -10,32 +11,6 @@ type CollabStatusProps = {
 };
 
 const MAX_AVATARS = 5;
-
-function Avatar({
-  user,
-  title,
-  compiling,
-  className,
-}: {
-  user: CollabUser;
-  title: string;
-  compiling?: boolean;
-  className?: string;
-}) {
-  return (
-    <span
-      title={title}
-      className={cn(
-        "flex size-7 items-center justify-center rounded-full border-2 border-background text-[11px] font-semibold text-black",
-        compiling && "animate-pulse",
-        className,
-      )}
-      style={{ backgroundColor: user.color }}
-    >
-      {initials(user.name)}
-    </span>
-  );
-}
 
 export function CollabStatus({ status, me, peers: all }: CollabStatusProps) {
   const peers = all.filter(
@@ -54,9 +29,13 @@ export function CollabStatus({ status, me, peers: all }: CollabStatusProps) {
         {peers.slice(0, MAX_AVATARS).map(({ clientId, user, compiling }) => (
           <Avatar
             key={clientId}
-            user={user}
-            compiling={compiling}
+            name={user.name}
+            color={user.color}
             title={compiling ? `${user.name} (compiling…)` : user.name}
+            className={cn(
+              "size-7 border-2 border-background text-[11px]",
+              compiling && "animate-pulse",
+            )}
           />
         ))}
         {peers.length > MAX_AVATARS && (

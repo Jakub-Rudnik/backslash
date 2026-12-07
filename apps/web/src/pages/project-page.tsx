@@ -345,7 +345,7 @@ function ProjectEditor({
 
   const pdfPane = (
     <>
-      <div className="flex h-10 shrink-0 items-center gap-3 border-b px-2 text-sm">
+      <div className="@container flex h-10 shrink-0 items-center gap-3 border-b px-2 text-sm">
         <Button
           size="sm"
           className="h-7"
@@ -360,7 +360,8 @@ function ProjectEditor({
           compiling={compiling}
           build={build.latest}
           error={isPending ? null : (syncError ?? error)}
-          myName={me.name}
+          me={me}
+          peers={peers}
         />
         <div className="ml-auto flex shrink-0 items-center text-xs text-muted-foreground">
           <Button
