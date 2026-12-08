@@ -34,6 +34,7 @@ import {
 import { latex } from "codemirror-lang-latex";
 import { yCollab, yUndoManagerKeymap } from "y-codemirror.next";
 import * as Y from "yjs";
+import { insertNewline } from "./newline";
 import type { HocuspocusProvider } from "@hocuspocus/provider";
 
 export type Reveal = {
@@ -133,6 +134,7 @@ const setup = [
   keymap.of([
     ...yUndoManagerKeymap,
     ...closeBracketsKeymap,
+    { key: "Enter", run: insertNewline },
     ...defaultKeymap,
     ...searchKeymap,
     ...foldKeymap,
