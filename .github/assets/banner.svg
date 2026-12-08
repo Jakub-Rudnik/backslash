@@ -4,6 +4,6 @@
     <rect x="8" y="8" width="496" height="496" rx="112" fill="#0c0c09" stroke="#2b2b22" stroke-width="16"/>
     <line x1="184" y1="120" x2="328" y2="392" stroke="#c8df4c" stroke-width="72" stroke-linecap="round"/>
   </g>
-  <text x="500" y="345" font-family="JetBrains Mono" font-weight="800" font-size="104" fill="#fbfbf9">backslash</text>
-  <text x="504" y="410" font-family="JetBrains Mono" font-weight="400" font-size="32" fill="#a3a38f">LaTeX editor in the browser</text>
+  <text x="500" y="345" font-family="Geist, sans-serif" font-weight="600" font-size="104" fill="#fbfbf9">backslash</text>
+  <text x="504" y="410" font-family="Geist, sans-serif" font-weight="400" font-size="32" fill="#a3a38f">LaTeX editor in the browser</text>
 </svg>
