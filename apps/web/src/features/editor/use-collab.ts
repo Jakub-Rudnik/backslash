@@ -15,11 +15,9 @@ export type Peer = {
   clientId: number;
   user: CollabUser;
   compiling: boolean;
-  /** file the peer has open */
   fileId: string | null;
 };
 
-/** Other clients may publish anything; states without a valid user are ignored. */
 const PeerState = z.object({
   clientId: z.number(),
   user: CollabUser,
@@ -28,11 +26,6 @@ const PeerState = z.object({
   fileId: z.string().nullable().catch(null),
 });
 
-/**
- * Connects to the project's collab doc. The server checks the session cookie and membership;
- * `denied` holds the server's reason when it refuses: `too-many-connections`, or anything else
- * for no access (access revoked, signed out).
- */
 export function useCollab(projectId: string, account: { id: string; name: string }) {
   const [session, setSession] = useState<CollabSession | null>(null);
   const [status, setStatus] = useState<WebSocketStatus>(WebSocketStatus.Connecting);

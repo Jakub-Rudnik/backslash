@@ -5,10 +5,6 @@ function readHash() {
   return window.location.hash.slice(1) || null;
 }
 
-/**
- * Open file, kept in the URL hash so a shared link opens the same file.
- * Falls back to the main file when the requested one doesn't exist (or got deleted).
- */
 export function useActiveFile(files: DocFile[], mainId: string | null) {
   const [requested, setRequested] = useState(readHash);
   const active =

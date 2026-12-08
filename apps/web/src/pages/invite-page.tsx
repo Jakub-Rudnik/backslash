@@ -4,7 +4,6 @@ import { FullPageMessage } from "@/features/auth/require-auth";
 import { Button } from "@/components/ui/button";
 import { api } from "@/lib/api";
 
-/** /invite/:token: shows what the link grants and joins on confirmation. */
 export function InvitePage() {
   const { token = "" } = useParams();
   const navigate = useNavigate();

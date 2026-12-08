@@ -9,7 +9,6 @@ const PANES = [
   { value: "pdf", label: "PDF", icon: FileViewIcon },
 ] as const;
 
-/** Header toggles that show or hide the code and the PDF; one of them always stays on. */
 export function LayoutToggles() {
   const { settings, update } = useLayoutSettings();
   const shown = PANES.filter((p) => (p.value === "code" ? settings.showCode : settings.showPdf));

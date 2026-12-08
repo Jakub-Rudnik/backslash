@@ -4,7 +4,6 @@ import { initials } from "@/lib/user";
 
 interface AvatarProps extends ComponentProps<"span"> {
   name: string;
-  /** presence color; without one the avatar is neutral */
   color: string | undefined;
 }
 

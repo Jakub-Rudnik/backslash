@@ -50,7 +50,6 @@ function ago(iso: string) {
   return relative.format(Math.round(hours / 24), "day");
 }
 
-/** Name dialog for creating and renaming projects. */
 function NameDialog({
   title,
   initial,

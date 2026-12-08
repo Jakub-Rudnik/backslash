@@ -36,7 +36,6 @@ const RECONCILE_INTERVAL_MS = 30_000;
 const MAX_CONNECTIONS_PER_USER = 20;
 const MAX_DOC_SIZE = 50 * 1024 * 1024;
 
-/** projects whose doc outgrew MAX_DOC_SIZE: they stay readable but nobody can edit them */
 const oversized = new Set<string>();
 
 function rejection(reason: string, message: string) {
@@ -45,10 +44,6 @@ function rejection(reason: string, message: string) {
 
 const ADMISSION_TIMEOUT_MS = 30_000;
 
-/**
- * Connections that passed onAuthenticate but aren't attached to their document yet (it may still
- * be loading). They count toward the limit, so parallel connects can't slip past it.
- */
 const admissions = new Map<string, Set<symbol>>();
 
 function admit(userId: string) {

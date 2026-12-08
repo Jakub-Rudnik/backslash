@@ -1,4 +1,3 @@
-/** A heading of the Outline: `level` 0 is `\part`, 4 is `\subsubsection`; `line` is 1-based. */
 export interface OutlineHeading {
   level: number;
   title: string;
@@ -16,7 +15,6 @@ const LEVELS: Record<string, number> = {
 
 const COMMAND = /\\(part|chapter|section|subsection|subsubsection|input|include)\b\*?\s*/g;
 
-/** Index just past the group that opens at `start` (`{` or `[`), or -1 when it never closes. */
 function groupEnd(text: string, start: number, open: string, close: string) {
   let depth = 0;
   for (let i = start; i < text.length; i++) {
@@ -27,7 +25,6 @@ function groupEnd(text: string, start: number, open: string, close: string) {
   return -1;
 }
 
-/** `text` with comments blanked out, keeping every offset and line where it was. */
 function withoutComments(text: string) {
   let out = "";
   let comment = false;
@@ -44,13 +41,11 @@ function withoutComments(text: string) {
   return out;
 }
 
-/** Where LaTeX finds `\input{name}`: compiles run from the project root, `.tex` is optional. */
 function includedPath(name: string, readFile: (path: string) => string | null) {
   const path = name.trim().replace(/^\.\//, "");
   return readFile(path) === null ? `${path}.tex` : path;
 }
 
-/** The Outline of the document that starts at `mainPath`; `readFile` returns a text file's content. */
 export function buildOutline(
   mainPath: string,
   readFile: (path: string) => string | null,

@@ -14,10 +14,6 @@ export class CompileInputError extends Error {}
 
 const MAX_PDF_SIZE = 100 * MB;
 
-/**
- * Builds the compile input from the server's copy of the project, never from the client:
- * a client could otherwise reference files (blob hashes) of projects it can't access.
- */
 export async function buildCompileRequest(
   db: Db,
   snapshots: SnapshotSource,
@@ -61,10 +57,6 @@ export async function buildCompileRequest(
   return parsed.data;
 }
 
-/**
- * Moves a compiled PDF into the blob store and makes it the project's PDF, which keeps it until a
- * newer one replaces it. Returns its hash.
- */
 export async function savePdf(db: Db, blobDir: string, projectId: string, path: string) {
   let hash: string;
   try {
@@ -83,7 +75,6 @@ export async function savePdf(db: Db, blobDir: string, projectId: string, path: 
   return hash;
 }
 
-/** Skips compiles of projects (or by users) deleted while they ran. */
 export async function recordCompile(db: Db, record: CompileRecord) {
   try {
     await db.insert(compiles).values(record);

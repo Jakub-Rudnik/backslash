@@ -1,7 +1,3 @@
-/**
- * Access control: every project endpoint against owner / editor / viewer / stranger / anonymous.
- * Runs against a real Postgres (TEST_DATABASE_URL) with real Better Auth sessions.
- */
 import { createDb, projects, runMigrations, user } from "@backslash/db";
 import { eq } from "drizzle-orm";
 import { createAuth } from "@backslash/db/auth";
@@ -58,7 +54,6 @@ async function waitForBuild(project: string, seq: number) {
   });
 }
 
-/** Requests a compile and waits for the result the server publishes into the doc. */
 async function compileProject(user: User, project: string) {
   const res = await request(user, { method: "POST", url: `/api/projects/${project}/compile` });
   expect(res.statusCode, res.body).toBe(202);
@@ -163,7 +158,6 @@ type Who = keyof typeof users | "anonymous";
 const ALL: Who[] = ["owner", "editor", "viewer", "stranger", "anonymous"];
 const RANK = { viewer: 1, editor: 2, owner: 3 } as const;
 
-/** Expected status class for `who` on an endpoint that needs `min`. */
 function expected(who: Who, min: keyof typeof RANK) {
   if (who === "anonymous") return 401;
   if (who === "stranger") return 404;

@@ -7,25 +7,19 @@ import { account, session, user, verification } from "./schema/auth.ts";
 
 export type RateRule = { window: number; max: number };
 
-/** Counts requests per key in fixed windows (seconds); shared by Better Auth and the API. */
 export type RateLimitStore = {
   consume(key: string, rule: RateRule): Promise<{ allowed: boolean; retryAfter: number | null }>;
 };
 
-/** Header the API sets from the connection (never taken from the client) for per-IP limits. */
 export const CLIENT_IP_HEADER = "x-backslash-client-ip";
 
 export type AuthOptions = {
   db: Db;
   secret: string;
-  /** public URL of the web app, e.g. https://latex.example.com (OAuth callbacks go there) */
   baseURL: string;
-  /** extra origins allowed to call the auth API; same-origin requests are always allowed */
   trustedOrigins: string[];
   github?: { clientId: string; clientSecret: string } | undefined;
-  /** rate limits sign-in, sign-up and password resets per IP; off when not given */
   rateLimits?: RateLimitStore | undefined;
-  /** sends the password reset link; password reset is off when not given */
   sendResetPassword?:
     | ((user: { email: string; name: string }, url: string) => Promise<void>)
     | undefined;
@@ -141,7 +135,6 @@ export type SessionUser = {
   role: "user" | "admin";
 };
 
-/** Session from request headers (cookie), or null; a banned user has none. */
 export async function getSessionUser(auth: Auth, headers: Headers): Promise<SessionUser | null> {
   const result = await auth.api.getSession({ headers });
   if (!result || result.user.banned) return null;

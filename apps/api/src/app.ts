@@ -24,14 +24,11 @@ export type AppDeps = {
   snapshots: SnapshotSource;
   publishBuild: BuildPublisher;
   blobDir: string;
-  /** origins besides same-origin that may call the API with cookies */
   trustedOrigins: string[];
   config: ServerConfig;
   rateLimits: RateLimitStore;
-  /** defaults; an admin can set other limits per user */
   quotas: Quotas;
   logger?: FastifyServerOptions["logger"];
-  /** which proxies may set X-Forwarded-* (request scheme for origin checks) */
   trustProxy?: FastifyServerOptions["trustProxy"];
 };
 

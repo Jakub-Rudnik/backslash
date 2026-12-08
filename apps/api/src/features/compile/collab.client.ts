@@ -1,9 +1,7 @@
 import type { SharedBuild } from "@backslash/shared";
 
-/** Current Yjs state of a project, straight from the collab server (the DB copy lags behind). */
 export type SnapshotSource = (projectId: string) => Promise<Uint8Array | null>;
 
-/** Writes a compile result into the project's doc, where every collaborator sees it. */
 export type BuildPublisher = (projectId: string, build: SharedBuild) => Promise<void>;
 
 export function collabSnapshots(baseUrl: string, secret: string): SnapshotSource {

@@ -3,7 +3,6 @@ import { latex } from "codemirror-lang-latex";
 import { describe, expect, test } from "vite-plus/test";
 import { newline } from "./newline";
 
-/** `|` marks the cursor, in the input and in the result. */
 function enter(doc: string) {
   const cursor = doc.indexOf("|");
   const state = EditorState.create({

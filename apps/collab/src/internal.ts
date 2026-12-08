@@ -25,11 +25,6 @@ async function readJson(req: IncomingMessage): Promise<unknown> {
   return JSON.parse(Buffer.concat(chunks).toString("utf8"));
 }
 
-/**
- * Internal API for other services (not exposed publicly):
- *   GET  /snapshot/:projectId -> current Yjs state (includes unsaved edits)
- *   POST /build/:projectId    <- SharedBuild, written into the doc for every collaborator
- */
 export function internalServer(
   hocuspocus: Hocuspocus,
   secret: string,

@@ -1,7 +1,3 @@
-/**
- * Garbage collection of uploaded files against a real Postgres (TEST_DATABASE_URL). Rows and files
- * are backdated instead of collecting with no grace period, so data of other test files survives.
- */
 import { collabDocuments, createDb, projectBlobs, runMigrations } from "@backslash/db";
 import { createAuth } from "@backslash/db/auth";
 import { createBlobFile, seedProject } from "@backslash/shared/doc";
@@ -33,7 +29,6 @@ const unused: CompileBackend = {
   pdfPath: () => "",
 };
 
-/** contents differ per run, the test database keeps projects of earlier runs */
 const unique = (content: string) => `${content} ${crypto.randomUUID()}`;
 const sha256 = (content: string) => createHash("sha256").update(content).digest("hex");
 const exists = (hash: string) =>
@@ -70,7 +65,6 @@ async function createProject(...blobs: string[]) {
   return id;
 }
 
-/** Makes the project's registrations and the given files look older than the grace period. */
 async function backdate(project: string | null, ...hashes: string[]) {
   if (project) {
     await db
@@ -88,7 +82,6 @@ async function storageUsed() {
   }>().storage.used;
 }
 
-/** Holds the per-hash lock until `release` is called, so others queue behind it in order. */
 async function holdLock(hash: string) {
   const client = await pool.connect();
   await client.query("begin");

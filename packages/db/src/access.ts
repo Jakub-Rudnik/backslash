@@ -14,7 +14,6 @@ export function higherRole(a: ProjectRole, b: ProjectRole): ProjectRole {
   return RANK[a] >= RANK[b] ? a : b;
 }
 
-/** The user's role in the project, or null if they aren't a member (or it doesn't exist). */
 export async function getProjectRole(
   db: Db,
   projectId: string,

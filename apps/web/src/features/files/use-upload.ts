@@ -24,7 +24,6 @@ type Item = { path: string; data: Blob };
 
 const PARALLEL = 4;
 
-/** Text files become collaborative text, unless they aren't valid UTF-8 (then a blob). */
 async function toContent(projectId: string, { path, data }: Item): Promise<FileContent> {
   if (isTextPath(path) && data.size <= MAX_FILE_SIZE) {
     try {
@@ -46,13 +45,8 @@ async function mapLimit<T>(items: T[], limit: number, fn: (item: T) => Promise<v
   await Promise.all(workers);
 }
 
-/**
- * Uploads files into the project: text files go into the Yjs doc, the rest into the blob store.
- * Zips are extracted. Existing files at the same path are replaced after confirmation.
- */
 const message = (err: unknown) => (err instanceof Error ? err.message : String(err));
 
-/** Turns dropped/picked files into validated items; problems go into `failed`. */
 async function prepare(
   raw: RawUpload[],
   dir: string,
@@ -101,11 +95,6 @@ async function prepare(
   return items;
 }
 
-/**
- * Uploads files into the project: text files go into the Yjs doc, the rest into the blob store.
- * Zips are extracted. Existing files at the same path are replaced after confirmation.
- * One upload at a time.
- */
 export function useUpload(
   projectId: string,
   project: ProjectFiles,
@@ -148,7 +137,6 @@ export function useUpload(
     if (ids.length === 1 && items.length === 1) onUploaded?.(ids[0]!);
   }
 
-  /** `dir` is the target folder ("" for the root). */
   async function start(raw: RawUpload[], dir: string) {
     if (busy.current) {
       report("Another upload is in progress");
@@ -178,14 +166,12 @@ export function useUpload(
 
   return {
     start,
-    /** uploads the files and folders of a drop; call it synchronously in the drop handler */
     drop: (dt: DataTransfer, dir: string) => {
       fromDataTransfer(dt)
         .then((raw) => start(raw, dir))
         .catch((err: unknown) => report(`Couldn't read dropped files: ${message(err)}`));
     },
     busy: isBusy,
-    /** files that would be overwritten; call confirm() or cancel() */
     replacing: pending?.replacing ?? null,
     confirm: () => pending && void commit(pending.items),
     cancel: () => {
@@ -195,7 +181,6 @@ export function useUpload(
     progress,
     errors,
     dismissErrors: () => setErrors([]),
-    /** show an error in the same place as upload errors */
     report: (msg: string) => report(msg),
   };
 }

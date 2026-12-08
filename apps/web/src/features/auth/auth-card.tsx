@@ -1,6 +1,5 @@
 import type { ReactNode } from "react";
 
-/** Centered card of the signed-out pages (sign in, sign up, password reset). */
 export function AuthCard({ title, children }: { title: string; children: ReactNode }) {
   return (
     <div className="flex min-h-screen items-center justify-center bg-muted/40 p-4">

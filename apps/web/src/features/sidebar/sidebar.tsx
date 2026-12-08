@@ -6,7 +6,6 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import type { ViewId } from "@/features/sidebar/layout-settings";
 import { actionsFor, viewsFor, type SidebarView, type ViewContext } from "@/features/sidebar/views";
 
-/** The column of view icons; the active one is marked only while its panel is open. */
 export function ActivityBar({
   views,
   view,
@@ -47,7 +46,6 @@ export function ActivityBar({
   );
 }
 
-/** A view's title bar with its actions, above its body. */
 export function SidebarPanel({
   view,
   ctx,
@@ -57,7 +55,6 @@ export function SidebarPanel({
   view: SidebarView;
   ctx: ViewContext;
   className?: string;
-  /** shows a switch between the views in place of the title (phones have no activity bar) */
   onSwitchView?: (id: ViewId) => void;
 }) {
   return (

@@ -3,7 +3,6 @@ import { HugeiconsIcon } from "@hugeicons/react";
 import type { PhoneTab } from "@/features/sidebar/use-sidebar";
 import type { SidebarView } from "@/features/sidebar/views";
 
-/** Bottom tab bar on phones: the last-used sidebar view, the code and the PDF. */
 export function PhoneTabs({
   view,
   tab,

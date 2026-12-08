@@ -4,7 +4,6 @@ import { ThemeToggle } from "@/components/theme-toggle";
 import { UserMenu } from "@/features/auth/user-menu";
 import { useTheme } from "@/hooks/use-theme";
 
-/** Top bar: logo (to the dashboard), page-specific content, theme toggle and account menu. */
 export function AppHeader({ children }: { children?: ReactNode }) {
   const { theme, toggle } = useTheme();
   return (

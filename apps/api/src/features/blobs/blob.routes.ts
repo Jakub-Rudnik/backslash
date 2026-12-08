@@ -32,16 +32,8 @@ async function ownerHasBlob(db: Executor, ownerId: string, hash: string) {
   return !!row;
 }
 
-/** over-quota carries the owner's storage limit in bytes */
 type Registration = { status: "registered" | "gone" } | { status: "over-quota"; limit: number };
 
-/**
- * Registers a stored file with the project, unless it would put the owner over quota; a rejected
- * file no project uses is deleted. Runs under the per-hash lock, so a concurrent upload or garbage
- * collection of the same content can't register a file another one is deleting (it sees it gone
- * and asks to retry). Re-registering refreshes the row, which keeps it from being collected before
- * the doc that uses the file again is saved.
- */
 async function register(
   db: Db,
   dir: string,
@@ -78,7 +70,6 @@ async function register(
   });
 }
 
-/** Uploaded files of a project: /api/projects/:id/blobs */
 export async function blobRoutes(
   app: FastifyInstance,
   { db, dir, limits, quotas }: BlobRoutesOptions,

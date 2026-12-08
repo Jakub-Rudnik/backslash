@@ -192,7 +192,6 @@ export async function listUsers(db: Db, query: { q?: string | undefined; page: n
   };
 }
 
-/** Metadata only; project names and content stay private. */
 export async function listProjects(db: Db, query: { q?: string | undefined; page: number }) {
   const monthAgo = daysAgo(30);
   const search = query.q
@@ -249,7 +248,6 @@ export async function listProjects(db: Db, query: { q?: string | undefined; page
   };
 }
 
-/** Projects the user belongs to, owned ones included. */
 async function projectsOf(db: Executor, userId: string) {
   const rows = await db
     .select({ projectId: projectMembers.projectId })
@@ -258,10 +256,6 @@ async function projectsOf(db: Executor, userId: string) {
   return rows.map((r) => r.projectId);
 }
 
-/**
- * Applies an admin's changes; banning also ends the user's sessions. Returns the projects whose
- * open connections must be re-checked, or null when the user doesn't exist.
- */
 export async function updateUser(db: Db, userId: string, changes: UpdateAdminUser) {
   return db.transaction(async (tx) => {
     const updated = await tx
@@ -280,10 +274,6 @@ export async function endSessions(db: Db, userId: string) {
   await db.delete(session).where(eq(session.userId, userId));
 }
 
-/**
- * Deletes the user with everything they own (projects, their files and docs go by cascade).
- * Returns the projects they belonged to, or null when the user doesn't exist.
- */
 export async function deleteUser(db: Db, userId: string) {
   return db.transaction(async (tx) => {
     const memberOf = await projectsOf(tx, userId);

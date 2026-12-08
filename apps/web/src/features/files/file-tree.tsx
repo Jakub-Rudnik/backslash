@@ -61,7 +61,6 @@ import { fromFileList } from "@/features/files/upload-sources";
 type FileTreeProps = {
   project: ProjectFiles;
   upload: ReturnType<typeof useUpload>;
-  /** viewers: browse and download only */
   readOnly?: boolean;
   activeId: string | null;
   peers: Peer[];
@@ -70,13 +69,11 @@ type FileTreeProps = {
   ref?: Ref<FileTreeHandle>;
 };
 
-/** Actions the Files view's toolbar (and the command palette) trigger on the tree. */
 export interface FileTreeHandle {
   startCreate: (kind: "create" | "create-folder") => void;
   pickFiles: () => void;
 }
 
-/** The tree's drop area, where a drop lands in the folder under the pointer. */
 export const FILE_TREE_DROP = "[data-file-tree-drop]";
 
 type DirNode = { kind: "dir"; name: string; path: string; children: TreeNode[] };
@@ -97,7 +94,6 @@ function allFolders(nodes: TreeNode[]): string[] {
   return nodes.flatMap((n) => (n.kind === "dir" ? [n.path, ...allFolders(n.children)] : []));
 }
 
-/** Entry paths in display order, skipping the contents of `collapsed` folders. */
 function entryPaths(nodes: TreeNode[], collapsed: ReadonlySet<string> = new Set()): string[] {
   return nodes.flatMap((n) =>
     n.kind === "file"
@@ -142,7 +138,6 @@ function buildTree(files: DocFile[], folders: string[]): TreeNode[] {
 
 const indent = (depth: number) => ({ paddingLeft: 8 + depth * 14 });
 
-/** Inline path editor; Enter commits, Escape or blur without a valid change cancels. */
 function PathInput({
   initial,
   depth,
@@ -151,7 +146,6 @@ function PathInput({
 }: {
   initial: string;
   depth: number;
-  /** returns an error message, or null when done */
   onSubmit: (path: string) => string | null;
   onCancel: () => void;
 }) {
@@ -229,7 +223,6 @@ function canMove(item: Entry, dir: string) {
   return item.kind === "file" || !(dir === item.path || isInFolder(dir, item.path));
 }
 
-/** Some item moves and none would land inside itself; items already in `dir` stay. */
 function canMoveAll(items: Entry[], dir: string) {
   return (
     items.some((i) => canMove(i, dir)) &&
@@ -289,7 +282,6 @@ export function FileTree({
   const tree = buildTree(project.files, project.folders);
   const mainPath = project.files.find((f) => f.id === project.mainId)?.path ?? null;
   const activePath = project.files.find((f) => f.id === activeId)?.path ?? null;
-  /** selected entries that still exist, without those inside a selected folder */
   const selection = readOnly
     ? []
     : entryPaths(tree)
@@ -337,22 +329,16 @@ export function FileTree({
 
   const inSelection = (item: Entry) => selection.length > 1 && selected.has(item.path);
 
-  /** A row's actions apply to the whole selection when the row is part of it. */
   function targetFor(item: Entry): MenuTarget {
     return inSelection(item) ? { kind: "selection", items: selection } : item;
   }
 
-  /** The row a right click or long press landed on; empty space is the root. */
   function targetOf(el: EventTarget | null): MenuTarget {
     const row = el instanceof Element ? el.closest<HTMLElement>("[data-entry]") : null;
     const path = row?.dataset.entry;
     return path === undefined ? { kind: "root" } : targetFor(entryAt(path));
   }
 
-  /**
-   * Ctrl/Cmd+click toggles a row, Shift+click selects the range from the last clicked row.
-   * Returns false for a plain click, which clears the selection.
-   */
   function select(e: MouseEvent, path: string) {
     if (readOnly) return false;
     const from = anchor.current ?? activePath;
@@ -468,7 +454,6 @@ export function FileTree({
     return null;
   }
 
-  /** Delete (Cmd+Backspace on a Mac) asks to delete the selection, or else the focused row. */
   function onKeyDown(e: KeyboardEvent) {
     if (e.key === "Escape") return setSelected(new Set());
     const isDelete = e.key === "Delete" || (e.key === "Backspace" && e.metaKey);

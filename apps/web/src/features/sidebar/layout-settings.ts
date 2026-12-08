@@ -8,7 +8,6 @@ export const DEFAULT_SIDEBAR_WIDTH = 240;
 
 const STORAGE_KEY = "project-layout";
 
-/** The project page layout (sidebar from `lg` up, Code and PDF toggles), shared by all projects like the theme. */
 const LayoutSettings = z.object({
   sidebarOpen: z.boolean().catch(true),
   view: z.enum(VIEW_IDS).catch("files"),

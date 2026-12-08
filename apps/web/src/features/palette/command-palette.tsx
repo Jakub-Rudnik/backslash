@@ -25,9 +25,7 @@ const MAX_ITEMS = 50;
 export interface PaletteCommand {
   id: string;
   title: string;
-  /** shortcut shown next to the title */
   keys?: string;
-  /** the command moves focus itself (to an input, a dialog), so the palette doesn't restore it */
   takesFocus?: boolean;
   run: () => void;
 }
@@ -142,11 +140,9 @@ function PaletteBody({
 }
 
 interface PaletteProps extends PaletteSources {
-  /** read when the palette opens */
   commands: () => PaletteCommand[];
 }
 
-/** `Ctrl+P` opens files, `>` (or `F1`) commands, `@` Outline headings. */
 export function CommandPalette({ commands: getCommands, ...props }: PaletteProps) {
   const [open, setOpen] = useState(false);
   const [input, setInput] = useState("");

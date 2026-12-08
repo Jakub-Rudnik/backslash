@@ -2,7 +2,6 @@ import { CLIENT_IP_HEADER, type Auth } from "@backslash/db/auth";
 import type { FastifyInstance } from "fastify";
 import { toHeaders } from "../../lib/access.ts";
 
-/** Hands /api/auth/* to Better Auth (it speaks Fetch Request/Response). */
 export async function authRoutes(app: FastifyInstance, { auth }: { auth: Auth }) {
   app.route({
     method: ["GET", "POST"],

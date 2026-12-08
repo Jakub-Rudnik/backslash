@@ -1,7 +1,6 @@
 import type { CollabSession } from "@/features/editor/use-collab";
 import { useOutline } from "@/features/outline/use-outline";
 
-/** The Outline as a list; clicking a heading opens its file at that line. */
 export function OutlineView({
   session,
   synced,
