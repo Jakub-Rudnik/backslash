@@ -1,10 +1,10 @@
-import type { CompileError, ProjectRole } from "@backslash/shared";
+import type { CompileError, ProjectRole, ProjectSummary } from "@backslash/shared";
 import type { HocuspocusProvider } from "@hocuspocus/provider";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { Download04Icon, MinusSignIcon, PlayIcon, PlusSignIcon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { cn } from "cn";
 import { Link, useParams } from "react-router";
 import { AppHeader } from "@/components/app-header";
@@ -96,6 +96,81 @@ export function ProjectPage() {
       projectId={projectId}
       name={project.data.name}
       role={project.data.role}
+    />
+  );
+}
+
+function ProjectTitle({
+  projectId,
+  name,
+  canRename,
+}: {
+  projectId: string;
+  name: string;
+  canRename: boolean;
+}) {
+  const queryClient = useQueryClient();
+  const [editing, setEditing] = useState(false);
+  const rename = useMutation({
+    mutationFn: (next: string) => api.renameProject(projectId, next),
+    onSuccess: (_, next) => {
+      queryClient.setQueryData<ProjectSummary>(
+        ["project", projectId],
+        (p) => p && { ...p, name: next },
+      );
+      void queryClient.invalidateQueries({ queryKey: ["projects"] });
+      setEditing(false);
+    },
+  });
+
+  if (!editing) {
+    return (
+      <span
+        className="max-w-64 min-w-0 truncate font-medium"
+        title={canRename ? `${name} (double-click to rename)` : name}
+        onDoubleClick={
+          canRename
+            ? () => {
+                rename.reset();
+                setEditing(true);
+              }
+            : undefined
+        }
+      >
+        {name}
+      </span>
+    );
+  }
+
+  function submit(value: string) {
+    if (rename.isPending) return;
+    const next = value.trim();
+    if (!next || next === name) return setEditing(false);
+    rename.mutate(next);
+  }
+
+  return (
+    <input
+      ref={(el) => {
+        if (!el || el.dataset.ready) return;
+        el.dataset.ready = "1";
+        el.focus();
+        el.select();
+      }}
+      defaultValue={name}
+      maxLength={100}
+      readOnly={rename.isPending}
+      aria-label="Project name"
+      aria-invalid={rename.isError}
+      title={rename.error?.message}
+      spellCheck={false}
+      onChange={() => rename.isError && rename.reset()}
+      onKeyDown={(e) => {
+        if (e.key === "Enter") submit(e.currentTarget.value);
+        if (e.key === "Escape") setEditing(false);
+      }}
+      onBlur={(e) => submit(e.currentTarget.value)}
+      className="h-7 w-64 min-w-0 rounded-md border bg-background px-2 font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring/40 aria-invalid:border-destructive"
     />
   );
 }
@@ -450,9 +525,7 @@ function ProjectEditor({
             strokeLinecap="round"
           />
         </svg>
-        <span className="max-w-64 min-w-0 truncate font-medium" title={name}>
-          {name}
-        </span>
+        <ProjectTitle projectId={projectId} name={name} canRename={role === "owner"} />
         {readOnly && <Badge variant="secondary">Read-only</Badge>}
         <div className="flex-1" />
         {!sidebar.phone && <LayoutToggles />}
