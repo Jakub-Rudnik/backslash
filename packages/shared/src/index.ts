@@ -5,10 +5,8 @@ const COMPILE_QUEUE = "compile";
 const MAX_FILE_SIZE = 1_000_000;
 const MAX_PROJECT_SIZE = 5_000_000;
 const MAX_FILES = 200;
-/** uploaded (binary) files: images, PDFs, fonts */
 const MAX_BLOB_SIZE = 20 * 1024 * 1024;
 
-/** sha256 of the blob content, hex */
 const BlobHash = z.string().regex(/^[a-f0-9]{64}$/);
 
 const TextFile = z.object({
@@ -16,7 +14,6 @@ const TextFile = z.object({
   content: z.string().max(MAX_FILE_SIZE),
 });
 
-/** stored in the blob store (by the API), the compiler copies it in by hash */
 const BlobFile = z.object({
   path: FilePath,
   hash: BlobHash,
@@ -50,7 +47,6 @@ const CompileRequest = z
   });
 
 const CompileError = z.object({
-  /** project-relative path, null when the error is outside the project files */
   file: FilePath.nullable(),
   line: z.number().int().positive().nullable(),
   message: z.string(),
@@ -67,7 +63,6 @@ const ProjectId = z.string().regex(/^[A-Za-z0-9_-]{8,64}$/);
 const DOC_BUILD_FIELD = "build";
 const SharedBuild = z.object({
   seq: z.number().int().positive(),
-  /** blob of the PDF, set when the compile succeeded */
   pdfHash: BlobHash.nullable(),
   status: z.enum(["success", "error"]),
   errors: z.array(CompileError),
@@ -88,7 +83,6 @@ type UploadedBlob = z.infer<typeof UploadedBlob>;
 type CompileRequest = z.infer<typeof CompileRequest>;
 type CompileError = z.infer<typeof CompileError>;
 type CompileResult = z.infer<typeof CompileResult>;
-/** queue payload: the request plus the project it belongs to (for PDF access checks) */
 type CompileJobData = CompileRequest & { projectId: string };
 type SharedBuild = z.infer<typeof SharedBuild>;
 

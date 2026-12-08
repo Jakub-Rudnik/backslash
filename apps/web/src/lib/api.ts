@@ -84,7 +84,6 @@ export const api = {
   acceptInvite: (token: string) =>
     call(AcceptedInvite, "POST", `/invites/${encodeURIComponent(token)}/accept`),
 
-  /** the server compiles its own copy of the project; the result appears in the doc */
   compile: (id: string) => call(CompileStarted, "POST", `${project(id)}/compile`),
 
   admin: {
@@ -123,7 +122,6 @@ export async function uploadBlob(projectId: string, data: Blob): Promise<Uploade
   return UploadedBlob.parse(await res.json());
 }
 
-/** Served as an attachment; use fetchBlob() to display it. */
 export function blobUrl(projectId: string, hash: string) {
   return `${API_BASE}${project(projectId)}/blobs/${hash}`;
 }

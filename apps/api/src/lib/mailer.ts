@@ -12,7 +12,6 @@ export interface Mail extends MailContent {
 
 export type Mailer = (mail: Mail) => Promise<void>;
 
-/** `url` is an SMTP URL, e.g. smtps://user:app-password@smtp.gmail.com:465 */
 export function smtpMailer(url: string, from: string): Mailer {
   const transport = nodemailer.createTransport(url);
   return async (mail) => {

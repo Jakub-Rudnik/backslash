@@ -1,7 +1,6 @@
 import { collabDocuments, isForeignKeyViolation, projects, type Db } from "@backslash/db";
 import { eq } from "drizzle-orm";
 
-/** Yjs state persistence in Postgres. */
 export function documentStore(db: Db) {
   return {
     async load(projectId: string): Promise<Uint8Array | null> {

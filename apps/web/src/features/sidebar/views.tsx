@@ -17,7 +17,6 @@ import { OutlineView } from "@/features/outline/outline-view";
 import { SearchView } from "@/features/search/search-view";
 import type { ViewId } from "@/features/sidebar/layout-settings";
 
-/** What the project page hands every sidebar view. */
 export interface ViewContext {
   session: CollabSession | null;
   project: ProjectFiles;
@@ -27,24 +26,18 @@ export interface ViewContext {
   activeId: string | null;
   peers: Peer[];
   openFile: (id: string) => void;
-  /** opens the file scrolled to `line` (1-based) */
   openAt: (id: string, line: number) => void;
-  /** kept by the page, so it survives switching views */
   searchQuery: string;
   setSearchQuery: (query: string) => void;
   downloadZip: () => void;
-  /** the Files view's tree, while it's mounted */
   fileTree: FileTreeHandle & { ref: Ref<FileTreeHandle> };
 }
 
-/** A toolbar button of a view. */
 export interface ViewAction {
   id: string;
   title: string;
   icon: IconSvgElement;
-  /** tooltip, when it says more than the title */
   hint?: string;
-  /** hidden from viewers */
   editorsOnly?: boolean;
   disabled?: boolean;
   run: () => void;
@@ -54,13 +47,11 @@ export interface SidebarView {
   id: ViewId;
   title: string;
   icon: IconSvgElement;
-  /** hidden from viewers */
   editorsOnly?: boolean;
   actions: (ctx: ViewContext) => ViewAction[];
   render: (ctx: ViewContext) => ReactNode;
 }
 
-/** The sidebar's views, in activity bar order. A new side feature is one more entry here. */
 export const VIEWS: SidebarView[] = [
   {
     id: "files",
@@ -136,7 +127,6 @@ export const VIEWS: SidebarView[] = [
   },
 ];
 
-/** The views the current member may see. */
 export function viewsFor(readOnly: boolean) {
   return VIEWS.filter((v) => !(v.editorsOnly && readOnly));
 }
@@ -146,7 +136,6 @@ export function viewById(id: ViewId, readOnly: boolean): SidebarView {
   return views.find((v) => v.id === id) ?? views[0];
 }
 
-/** The view's actions the current member may use. */
 export function actionsFor(view: SidebarView, ctx: ViewContext) {
   return view.actions(ctx).filter((a) => !(a.editorsOnly && ctx.readOnly));
 }

@@ -36,7 +36,6 @@ function read(session: CollabSession): FilesState {
   };
 }
 
-/** File tree of the project doc; re-renders on add/remove/rename, not on text edits. */
 export function useProjectFiles(session: CollabSession | null) {
   const [state, setState] = useState<FilesState>(EMPTY);
 
@@ -72,7 +71,6 @@ export function useProjectFiles(session: CollabSession | null) {
       validateFolderRename: (from: string, to: string) => validateFolderRename(doc(), from, to),
       create: (path: string, content?: string) => createFile(doc(), path, content),
       upsert: (path: string, content: FileContent) => upsertFile(doc(), path, content),
-      /** current (not render-time) list, for multi-step actions like uploads */
       current: () => listFiles(doc()),
       currentFolders: () => listFolders(doc()),
       rename: (id: string, path: string) => renameFile(doc(), id, path),

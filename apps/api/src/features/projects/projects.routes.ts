@@ -43,8 +43,6 @@ export async function projectRoutes(
   app: FastifyInstance,
   { db, events, limits, quotas }: ProjectRoutesOptions,
 ) {
-  // --- projects ---
-
   app.get("/projects", async (req, reply) => {
     const me = requireUser(req, reply);
     if (!me) return reply;
@@ -125,8 +123,6 @@ export async function projectRoutes(
     return reply.code(204).send();
   });
 
-  // --- members ---
-
   app.get("/projects/:id/members", async (req, reply) => {
     const access = await requireProject(db, req, reply, "viewer");
     if (!access) return reply;
@@ -197,8 +193,6 @@ export async function projectRoutes(
     await events.accessChanged(access.projectId);
     return reply.code(204).send();
   });
-
-  // --- invites (share links) ---
 
   app.get("/projects/:id/invites", async (req, reply) => {
     const access = await requireProject(db, req, reply, "owner");

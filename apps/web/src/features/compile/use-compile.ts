@@ -4,10 +4,6 @@ import { api } from "@/lib/api";
 
 const RESULT_TIMEOUT_MS = 150_000;
 
-/**
- * Asks the server to compile. The server answers with the number of the compile that will
- * include the current state; it's pending until a result with that number reaches the doc.
- */
 export function useCompile(projectId: string, latest: SharedBuild | null) {
   const [requesting, setRequesting] = useState(false);
   const [waitingFor, setWaitingFor] = useState<number | null>(null);

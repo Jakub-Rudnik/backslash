@@ -7,12 +7,10 @@ import { pipeline } from "node:stream/promises";
 
 export class BlobTooLargeError extends Error {}
 
-/** Content-addressed file store: blobs live at <dir>/<sha256>. */
 export function blobPath(dir: string, hash: string) {
   return join(dir, hash);
 }
 
-/** Streams `input` into the store, enforcing `maxSize`. Returns its sha256 and size. */
 export async function storeBlob(dir: string, input: Readable, maxSize: number) {
   await mkdir(dir, { recursive: true });
   const hash = createHash("sha256");

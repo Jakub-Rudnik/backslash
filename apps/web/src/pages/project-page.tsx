@@ -50,7 +50,6 @@ import { downloadProjectZip } from "@/features/files/zip-export";
 const ZOOM_STEPS = [0.5, 0.75, 1, 1.25, 1.5, 2, 3];
 const DEFAULT_ZOOM_STEP = 2;
 
-/** True once local edits reached the server (it compiles its own copy), false on timeout. */
 function waitForSync(provider: HocuspocusProvider, timeoutMs = 5000): Promise<boolean> {
   if (!provider.hasUnsyncedChanges) return Promise.resolve(true);
   return new Promise((resolve) => {
@@ -65,7 +64,6 @@ function waitForSync(provider: HocuspocusProvider, timeoutMs = 5000): Promise<bo
   });
 }
 
-/** /p/:projectId: loads the project's metadata (and checks access) before connecting. */
 export function ProjectPage() {
   const { projectId = "" } = useParams();
   const project = useQuery({
@@ -220,7 +218,6 @@ function ProjectEditor({
   );
 
   const errors = build.latest?.errors ?? [];
-  /** Built when the palette opens, so titles like "Hide sidebar" match the layout then. */
   function paletteCommands(): PaletteCommand[] {
     const viewCommands = (view: SidebarView) =>
       actionsFor(view, viewContext).map((a) => ({
@@ -505,7 +502,6 @@ function ProjectEditor({
               open={sidebar.open}
               modal="trap-focus"
               onOpenChange={(open, details) => {
-                // the activity bar's own click toggles or switches the view
                 if (
                   details.event.target instanceof Element &&
                   details.event.target.closest("#activity-bar")

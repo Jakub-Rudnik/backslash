@@ -11,7 +11,6 @@ export function FullPageMessage({ children }: { children: ReactNode }) {
   );
 }
 
-/** Renders children for signed-in users, else redirects to /login (and back afterwards). */
 export function RequireAuth({ children }: { children: ReactNode }) {
   const { data, isPending } = authClient.useSession();
   const location = useLocation();

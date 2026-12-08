@@ -4,10 +4,8 @@ import { HugeiconsIcon } from "@hugeicons/react";
 
 type CompileErrorsProps = {
   errors: CompileError[];
-  /** false if the error's file no longer exists */
   canJump: (error: CompileError) => boolean;
   onJump: (error: CompileError) => void;
-  /** the full list is shown, not just the first error */
   open: boolean;
   onOpenChange: (open: boolean) => void;
 };
@@ -19,7 +17,6 @@ function location({ file, line }: CompileError) {
   return null;
 }
 
-/** Strip under the PDF toolbar: the first error, expandable to all of them. */
 export function CompileErrors({
   errors,
   canJump,

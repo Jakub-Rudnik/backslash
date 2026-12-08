@@ -6,11 +6,6 @@ import { useLayoutSettings, type ViewId } from "@/features/sidebar/layout-settin
 
 export type PhoneTab = "view" | "code" | "pdf";
 
-/**
- * Sidebar state: from `lg` up a docked, resizable panel remembered across projects; from `md` an
- * overlay that starts closed and closes once a file is opened; below `md` (phones) one pane at a
- * time, where the sidebar is the first tab. `Ctrl+Shift+B` (or `Ctrl+\\`) toggles any of them.
- */
 export function useSidebar() {
   const docked = useMediaQuery(LG);
   const phone = !useMediaQuery(MD);
@@ -38,13 +33,11 @@ export function useSidebar() {
     if (!open) setOpen(true);
   }
 
-  /** Clicking the open view's icon closes the panel; any other icon opens that view. */
   function select(view: ViewId) {
     if (open && view === settings.view) setOpen(false);
     else show(view);
   }
 
-  /** Remembers the width, and dragging the panel narrow enough to collapse it. */
   function onLayoutChanged(_layout: unknown, meta: LayoutChangedMeta) {
     const panel = panelRef.current;
     if (!docked || !panel || !meta.isUserInteraction) return;
@@ -64,14 +57,12 @@ export function useSidebar() {
     setPhoneTab,
     view: settings.view,
     open,
-    /** docked panel's size on mount */
     initialSize: settings.sidebarOpen ? settings.sidebarWidth : 0,
     panelRef,
     select,
     show,
     setOpen,
     onLayoutChanged,
-    /** after a file is opened, the overlay gets out of the way and the code shows */
     fileOpened: () => {
       setOverlayOpen(false);
       setPhoneTab("code");

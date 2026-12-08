@@ -2,7 +2,6 @@ import type { DocFile } from "@backslash/shared/doc";
 import { strToU8, zip, type Zippable } from "fflate";
 import { fetchBlob } from "@/lib/api";
 
-/** Builds a .zip of the whole project and starts the download. */
 export async function downloadProjectZip(projectId: string, files: DocFile[], name: string) {
   const entries: Zippable = {};
   await Promise.all(

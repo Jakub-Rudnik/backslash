@@ -28,7 +28,6 @@ function withColor(user: CollabUser, color: string): CollabUser {
   return { ...user, color, colorLight: `${color}33` };
 }
 
-/** Presence identity of an account; the color is stable per user. */
 export function identityFor(account: { id: string; name: string }): CollabUser {
   let hash = 0;
   for (const ch of account.id) hash = (hash * 31 + ch.charCodeAt(0)) | 0;
@@ -36,10 +35,6 @@ export function identityFor(account: { id: string; name: string }): CollabUser {
   return withColor({ id: account.id, name: account.name, color: "", colorLight: "" }, color);
 }
 
-/**
- * Makes our color unique against other users who joined earlier.
- * Everyone applies the same rule, so only the later joiner changes.
- */
 export function resolveColorClash(
   me: CollabUser,
   earlier: CollabUser[],

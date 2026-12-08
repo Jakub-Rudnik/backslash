@@ -52,7 +52,6 @@ export function memoryRateLimits(): RateLimitStore {
   };
 }
 
-/** Counts the request against a limit (per user, or per IP when signed out); sends 429 when over. */
 export async function rateLimit(
   store: RateLimitStore,
   req: FastifyRequest,

@@ -39,14 +39,12 @@ import type { HocuspocusProvider } from "@hocuspocus/provider";
 
 export type Reveal = {
   line: number;
-  /** changes on every request, so the same line can be revealed twice */ key: number;
+  key: number;
 };
 
 type LatexEditorProps = {
   ytext: Y.Text;
-  /** used to pick the language */
   path: string;
-  /** scroll to and select this line */
   reveal?: Reveal | null;
   readOnly?: boolean;
   awareness: HocuspocusProvider["awareness"];
@@ -103,7 +101,6 @@ function lineWrapExtension(on: boolean) {
   return on ? EditorView.lineWrapping : [];
 }
 
-/** Alt-Z, as in VS Code. The choice is remembered for every project, like the theme. */
 function toggleLineWrap(view: EditorView) {
   const on = lineWrapCompartment.get(view.state) !== EditorView.lineWrapping;
   try {

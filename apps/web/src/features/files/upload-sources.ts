@@ -1,7 +1,6 @@
 import { MAX_BLOB_SIZE, MAX_FILES } from "@backslash/shared";
 import { unzip } from "fflate";
 
-/** A file to upload; `path` is relative to the target folder and not sanitized yet. */
 export type RawUpload = { path: string; data: Blob };
 
 const IGNORED = /(^|\/)(__MACOSX|\.DS_Store|Thumbs\.db|desktop\.ini)(\/|$)|(^|\/)\./;
@@ -15,7 +14,6 @@ export function fromFileList(files: FileList | File[]): RawUpload[] {
   return [...files].map((f) => ({ path: f.name, data: f }));
 }
 
-/** Chrome does not expose the FileSystem*Entry interfaces as globals, so `instanceof` throws there. */
 function isFileEntry(entry: FileSystemEntry): entry is FileSystemFileEntry {
   return entry.isFile;
 }
@@ -43,7 +41,6 @@ async function readEntry(entry: FileSystemEntry, prefix: string): Promise<RawUpl
   return nested.flat();
 }
 
-/** Files and folders from a drop. Must be called synchronously in the drop handler. */
 export function fromDataTransfer(dt: DataTransfer): Promise<RawUpload[]> {
   const entries = [...dt.items]
     .map((item) => item.webkitGetAsEntry?.())
@@ -52,7 +49,6 @@ export function fromDataTransfer(dt: DataTransfer): Promise<RawUpload[]> {
   return Promise.all(entries.map((e) => readEntry(e, ""))).then((r) => r.flat());
 }
 
-/** Drops a single top-level folder shared by all entries ("thesis/main.tex" -> "main.tex"). */
 function stripCommonRoot(paths: string[]): string[] {
   const roots = new Set(paths.map((p) => (p.includes("/") ? p.slice(0, p.indexOf("/")) : null)));
   const [root] = roots;
@@ -60,7 +56,6 @@ function stripCommonRoot(paths: string[]): string[] {
   return paths.map((p) => p.slice(root.length + 1));
 }
 
-/** Extracts a .zip, skipping junk and refusing archives that unpack too large. */
 export async function fromZip(zip: Blob): Promise<RawUpload[]> {
   const data = new Uint8Array(await zip.arrayBuffer());
   let total = 0;

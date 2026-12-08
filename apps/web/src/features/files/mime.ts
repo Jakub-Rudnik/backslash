@@ -10,7 +10,6 @@ const PREVIEWABLE = new Map([
   ["pdf", "application/pdf"],
 ]);
 
-/** MIME type for files we can preview in the browser, else null. */
 export function previewType(path: string): string | null {
   return PREVIEWABLE.get(extension(path)) ?? null;
 }

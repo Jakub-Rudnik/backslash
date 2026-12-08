@@ -11,9 +11,7 @@ export const user = pgTable("user", {
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   role: userRole("role").notNull().default("user"),
-  /** a banned user can't sign in; banning also ends their sessions */
   banned: boolean("banned").notNull().default(false),
-  /** set by an admin; null means the server-wide default */
   projectLimit: integer("project_limit"),
   storageLimitMb: integer("storage_limit_mb"),
 });

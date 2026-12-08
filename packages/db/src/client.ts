@@ -8,7 +8,6 @@ import * as schema from "./schema/index.ts";
 
 export type Db = NodePgDatabase<typeof schema>;
 
-/** The database or a transaction on it. */
 export type Executor = PgDatabase<NodePgQueryResultHKT, typeof schema>;
 
 const FOREIGN_KEY_VIOLATION = "23503";
@@ -27,7 +26,6 @@ export function createDb(url: string) {
 const MIGRATIONS = fileURLToPath(new URL("../drizzle", import.meta.url));
 const MIGRATION_LOCK = 7_310_219;
 
-/** Applies pending migrations; safe to call from several services at startup. */
 export async function runMigrations(pool: pg.Pool) {
   const client = await pool.connect();
   try {

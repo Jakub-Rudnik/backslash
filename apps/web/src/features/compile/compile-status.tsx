@@ -8,7 +8,6 @@ import type { Peer } from "@/features/editor/use-collab";
 import type { CollabUser } from "@/lib/user";
 
 type CompileStatusProps = {
-  /** names of whoever is compiling right now (including "You") */
   compiling: string[];
   build: SharedBuild | null;
   error: Error | null;
@@ -30,7 +29,6 @@ function startOfDay(at: number): number {
   return new Date(at).setHours(0, 0, 0, 0);
 }
 
-/** "Today", "Yesterday", "2 Dec", "14 Nov 2025" (in the user's locale) */
 function formatDay(at: number): string {
   const now = Date.now();
   const daysAgo = Math.round((startOfDay(now) - startOfDay(at)) / DAY_MS);

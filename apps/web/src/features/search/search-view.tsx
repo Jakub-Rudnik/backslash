@@ -34,7 +34,6 @@ function MatchText({ match }: { match: SearchMatch }) {
   );
 }
 
-/** Plain-text search across the project's text files; clicking a match opens it at that line. */
 export function SearchView({
   session,
   query,

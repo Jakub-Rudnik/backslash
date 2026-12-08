@@ -4,7 +4,6 @@ export interface SearchableFile {
   text: string;
 }
 
-/** One match: the 1-based line, its text, and where the match sits in it. */
 export interface SearchMatch {
   line: number;
   text: string;
@@ -20,10 +19,6 @@ export interface FileMatches {
 
 export const MAX_MATCHES = 1000;
 
-/**
- * Plain-text, case-insensitive search across `files`, grouped by file in path order.
- * Stops after `limit` matches and says so with `truncated`.
- */
 export function searchFiles(
   files: SearchableFile[],
   query: string,

@@ -48,7 +48,6 @@ export async function compileRoutes(
     return reply.code(202).send({ seq } satisfies CompileStarted);
   });
 
-  /** Only the project's current PDF; its content never changes, so browsers may keep it. */
   app.get("/projects/:id/pdf/:hash", async (req, reply) => {
     const access = await requireProject(db, req, reply, "viewer");
     if (!access) return reply;

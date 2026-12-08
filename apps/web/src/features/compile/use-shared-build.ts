@@ -5,7 +5,6 @@ import type { CollabSession } from "@/features/editor/use-collab";
 
 const EMPTY: DocBuilds = { latest: null, pdf: null };
 
-/** Latest compile result, written into the doc by the server: everyone sees the same PDF and errors. */
 export function useSharedBuild(session: CollabSession | null) {
   const [state, setState] = useState<DocBuilds>(EMPTY);
 

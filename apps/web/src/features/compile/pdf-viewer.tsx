@@ -13,7 +13,6 @@ GlobalWorkerOptions.workerSrc = workerUrl;
 
 type PdfViewerProps = {
   url: string | null;
-  /** 1 fits the page to the container width */
   zoom?: number;
   className?: string;
 };

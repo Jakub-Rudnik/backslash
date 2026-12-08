@@ -3,7 +3,6 @@ import * as z from "zod";
 const MAX_PATH_LENGTH = 255;
 const SEGMENT = /^[A-Za-z0-9_-][A-Za-z0-9._-]*$/;
 
-/** Relative, normalized project path: "main.tex", "chapters/intro.tex". No "..", no dotfiles. */
 const FilePath = z
   .string()
   .min(1)
@@ -17,12 +16,10 @@ function parentDirs(path: string): string[] {
   return segs.slice(1).map((_, i) => segs.slice(0, i + 1).join("/"));
 }
 
-/** Tracks taken paths; a path clashes with an existing file, an existing dir, or has a file as an ancestor. */
 class PathSet {
   private files = new Set<string>();
   private dirs = new Set<string>();
 
-  /** index of the first clashing segment, or -1 */
   clash(path: string): number {
     const dirs = parentDirs(path);
     const fileAncestor = dirs.findIndex((d) => this.files.has(d));
@@ -47,12 +44,6 @@ function withSuffix(segment: string, n: number, isFile: boolean) {
   return dot > 0 ? `${segment.slice(0, dot)}-${n}${segment.slice(dot)}` : `${segment}-${n}`;
 }
 
-/**
- * Concurrent edits can produce duplicate paths (two people create "intro.tex"),
- * or a file and a folder with the same name. Resolve deterministically, so every
- * client and every compile sees the same tree: lower id wins, the loser gets a "-2" suffix
- * on the clashing segment.
- */
 function resolvePathConflicts<T extends { id: string; path: string }>(files: T[]): T[] {
   const taken = new PathSet();
   const sorted = files.toSorted((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
@@ -68,7 +59,6 @@ function resolvePathConflicts<T extends { id: string; path: string }>(files: T[]
   });
 }
 
-/** First file path clashing with an earlier one or with one of the folders `dirs`, or null. */
 function findPathConflict(paths: string[], dirs: string[] = []): string | null {
   const taken = new PathSet();
   for (const d of dirs) taken.addDir(d);
@@ -95,15 +85,10 @@ const TEXT_EXTENSIONS = new Set([
   ...["txt", "md", "csv", "tsv", "dat", "tikz", "pgf", "lua", "asy", "gnuplot"],
 ]);
 
-/** Whether a file with this path is edited as text (vs. stored as a binary blob). */
 function isTextPath(path: string) {
   return TEXT_EXTENSIONS.has(extension(path));
 }
 
-/**
- * Turns an arbitrary file name (e.g. "Wykres 1 (końcowy).PNG") into a valid path segment
- * ("Wykres-1-koncowy.PNG"): strips accents, replaces anything else invalid with "-".
- */
 function sanitizeSegment(name: string) {
   const clean = name
     .normalize("NFKD")
@@ -119,7 +104,6 @@ function sanitizeSegment(name: string) {
 const MAX_EXTENSION = 16;
 const MIN_NAME = 32;
 
-/** Fits a path into MAX_PATH_LENGTH: shortens the file name (keeping its extension), drops folders if needed. */
 function shortenPath(segs: string[]) {
   const path = segs.join("/");
   if (path.length <= MAX_PATH_LENGTH) return path;
@@ -132,7 +116,6 @@ function shortenPath(segs: string[]) {
   return prefix + stem.slice(0, MAX_PATH_LENGTH - prefix.length - ext.length) + ext;
 }
 
-/** Sanitizes every segment of a "/"-separated path; empty segments are dropped. */
 function sanitizePath(path: string) {
   const segs = path
     .split("/")

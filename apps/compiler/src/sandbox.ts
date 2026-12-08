@@ -10,15 +10,11 @@ const DISK_LIMIT_BYTES = 512 * 1024 * 1024;
 const TMP_LIMIT_BYTES = 64 * 1024 * 1024;
 const MEMORY_LIMIT_BYTES = 2 * 1024 * 1024 * 1024;
 const MAX_PROCESSES = 64;
-/** exit code of the sandbox when the project files don't fit in /work */
 export const INPUT_TOO_LARGE = 90;
-/** exit code of the sandbox when the build's files couldn't be copied out */
 export const OUTPUT_FAILED = 91;
 
-/** -jobname: the PDF is output.pdf whatever the main file is called */
 export const OUTPUT = "output";
 
-/** What TeX Live needs from the host, all read-only. Missing paths are skipped. */
 const READ_ONLY_PATHS = [
   "/usr",
   "/opt",
@@ -41,11 +37,6 @@ function rootLinkArgs() {
   });
 }
 
-/**
- * A fresh sandbox per run: no network, no host env, only TeX Live and the job's own files.
- * The project's files (/in) and its build cache (/cache) are mounted read-only, the build runs
- * in a size-limited tmpfs at /work and the files it produced are copied to /out when it ends.
- */
 function bwrapArgs(inputDir: string, cacheDir: string, outputDir: string) {
   return [
     "--unshare-all",
@@ -111,10 +102,6 @@ exit $code
 
 export type LatexmkRun = { code: number | null; timedOut: boolean; output: string };
 
-/**
- * Compiles `mainFile` from `inputDir`, starting from the build files in `cacheDir` (may be
- * missing). The files the build produced, or reused from the cache, end up in `outputDir`.
- */
 export function runLatexmk(
   inputDir: string,
   cacheDir: string,
@@ -155,7 +142,6 @@ export function runLatexmk(
   });
 }
 
-/** Fails when bubblewrap or latexmk can't run, so the worker never compiles unsandboxed. */
 export async function checkSandbox() {
   const dir = await mkdtemp(join(tmpdir(), "backslash-sandbox-"));
   try {

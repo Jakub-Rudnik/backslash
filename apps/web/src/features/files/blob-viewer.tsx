@@ -24,7 +24,6 @@ function useObjectUrl(blob: Blob | undefined) {
   return url;
 }
 
-/** Preview of an uploaded (non-text) file: images, PDFs, otherwise just info + download. */
 export function BlobViewer({
   projectId,
   file,

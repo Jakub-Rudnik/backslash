@@ -5,7 +5,6 @@ import { CompileInputError } from "./compile.service.ts";
 
 export type Requester = { id: string; name: string };
 
-/** error: the project doesn't compile; timeout and failed: the compiler didn't finish */
 export type CompileOutcome = "success" | "error" | "timeout" | "failed";
 
 export type CompileRecord = {
@@ -16,14 +15,11 @@ export type CompileRecord = {
 };
 
 export type SchedulerDeps = {
-  /** next compile number of the project, null when the project doesn't exist */
   nextSeq: (projectId: string) => Promise<number | null>;
   prepare: (projectId: string) => Promise<CompileRequest>;
   backend: CompileBackend;
-  /** keeps the PDF of a successful job as the project's PDF, returns its hash */
   savePdf: (projectId: string, jobId: string) => Promise<string>;
   publish: (projectId: string, build: SharedBuild) => Promise<void>;
-  /** keeps usage stats of every compile that ran */
   record: (compile: CompileRecord) => Promise<void>;
   log: FastifyBaseLogger;
 };
@@ -31,11 +27,6 @@ export type SchedulerDeps = {
 type Pending = { seq: Promise<number | null>; by: Requester };
 type ProjectQueue = { pending: Pending | null };
 
-/**
- * Runs at most one compile per project and keeps at most one more waiting. Requests made while
- * a compile runs join the waiting one, which snapshots the project only when it starts, so it
- * includes everyone's edits. Results are written to the doc in compile order.
- */
 export function compileScheduler({
   nextSeq,
   prepare,
@@ -111,7 +102,6 @@ export function compileScheduler({
   }
 
   return {
-    /** Resolves to the number of the compile that will include the project's current state. */
     request(projectId: string, by: Requester): Promise<number | null> {
       let queue = queues.get(projectId);
       if (queue?.pending) return queue.pending.seq;

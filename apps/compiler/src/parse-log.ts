@@ -9,10 +9,6 @@ function projectPath(file: string, projectFiles: ReadonlySet<string>) {
   return projectFiles.has(path) ? path : null;
 }
 
-/**
- * Extracts errors from a TeX log produced with -file-line-error.
- * Files outside `projectFiles` (packages, classes) are reported as `file: null, line: null`.
- */
 export function parseLog(log: string, projectFiles: ReadonlySet<string>): CompileError[] {
   const lines = log.split(/\r?\n/);
   const errors: CompileError[] = [];

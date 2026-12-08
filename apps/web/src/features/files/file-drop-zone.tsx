@@ -9,11 +9,6 @@ const hasFiles = (e: DragEvent) => e.dataTransfer.types.includes("Files");
 const overTree = (e: DragEvent) =>
   e.target instanceof Element && !!e.target.closest(FILE_TREE_DROP);
 
-/**
- * Takes files dropped anywhere in `children` (the editor and the PDF included), so the browser
- * doesn't open them and the editor doesn't paste their text. Drops on the file tree are left to the
- * tree, which puts them in the folder under the pointer. Viewers can't drop anything.
- */
 export function FileDropZone({
   readOnly,
   onDrop,
@@ -21,14 +16,12 @@ export function FileDropZone({
   children,
 }: {
   readOnly: boolean;
-  /** call `upload.drop` synchronously in it */
   onDrop: (dt: DataTransfer) => void;
   className?: string;
   children: ReactNode;
 }) {
   const [dragging, setDragging] = useState(false);
 
-  /** Runs before the editor's own handlers (capture phase); false leaves the event to the tree. */
   function intercept(e: DragEvent) {
     if (!hasFiles(e) || (!readOnly && overTree(e))) {
       setDragging(false);

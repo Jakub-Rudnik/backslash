@@ -19,11 +19,7 @@ Lint enforces the last three.
 
 ## Comments
 
-Let names and structure explain the code. The only comments are:
-
-- JSDoc (`/** ... */`) above a function, method or class when it adds something the name and signature don't already say. Most functions need none.
-- Short section headers that visually split a file (`/* Linting */` in tsconfig, `// --- members ---` in a long routes file).
-- Tool directives (`// oxlint-disable-next-line`, `// @ts-expect-error`).
+Write no comments: no JSDoc, no section headers, no explanations. Let names and structure explain the code. The only exception is tool directives (`// oxlint-disable-next-line`, `// @ts-expect-error`).
 
 ## Tests
 

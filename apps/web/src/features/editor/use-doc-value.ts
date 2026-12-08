@@ -4,10 +4,6 @@ import type { CollabSession } from "@/features/editor/use-collab";
 
 const UPDATE_DELAY_MS = 150;
 
-/**
- * `compute(session)`, recomputed shortly after anyone edits a file or changes the main file,
- * and whenever `input` changes. `initial` until there is a session.
- */
 export function useDocValue<T>(
   session: CollabSession | null,
   compute: (session: CollabSession) => T,

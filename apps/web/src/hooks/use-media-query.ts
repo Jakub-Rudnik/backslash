@@ -1,6 +1,5 @@
 import { useCallback, useSyncExternalStore } from "react";
 
-/** Tailwind's default breakpoints (`md`, `lg`), for layouts that differ in markup, not just in CSS. */
 export const MD = "(min-width: 48rem)";
 export const LG = "(min-width: 64rem)";
 

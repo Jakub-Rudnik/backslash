@@ -7,15 +7,10 @@ import { join } from "node:path";
 import * as Y from "yjs";
 import { blobPath } from "./blob.store.ts";
 
-/**
- * Serializes registering, rejecting and collecting a file: whoever holds it sees whether the file
- * exists and which projects use it, and nobody else changes that until the transaction ends.
- */
 export async function lockBlob(tx: Executor, hash: string) {
   await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${hash}, 0))`);
 }
 
-/** True if a project has the file uploaded or as its PDF. */
 export async function isReferenced(db: Executor, hash: string) {
   const [upload] = await db
     .select({ hash: projectBlobs.hash })
@@ -31,7 +26,6 @@ export async function isReferenced(db: Executor, hash: string) {
   return !!pdf;
 }
 
-/** Every hash in the doc's file entries, including entries hidden by a path conflict. */
 function hashesInDoc(state: Uint8Array | undefined) {
   if (!state) return [];
   const doc = new Y.Doc();
@@ -45,7 +39,6 @@ function hashesInDoc(state: Uint8Array | undefined) {
   return [...hashes];
 }
 
-/** Drops registrations older than `cutoff` of files the project's saved doc no longer has. */
 async function releaseUnusedRegistrations(db: Db, cutoff: Date) {
   const candidates = await db
     .selectDistinct({ projectId: projectBlobs.projectId })
@@ -79,7 +72,6 @@ async function modifiedBefore(path: string, cutoff: Date) {
   }
 }
 
-/** Deletes files older than `cutoff` that no project uses, and leftovers of failed uploads. */
 async function deleteUnusedFiles(db: Db, dir: string, cutoff: Date) {
   const names = await readdir(dir).catch((err: NodeJS.ErrnoException) => {
     if (err.code === "ENOENT") return [];
@@ -104,11 +96,6 @@ async function deleteUnusedFiles(db: Db, dir: string, cutoff: Date) {
   return deleted;
 }
 
-/**
- * Removes uploaded files and PDFs no project uses any more: deleted from a project, replaced by a
- * newer PDF, left behind by a deleted project or account, or never registered. Files and
- * registrations younger than `graceMs` are kept, so uploads that aren't in a saved doc yet survive.
- */
 export async function collectGarbage(db: Db, dir: string, graceMs: number) {
   const cutoff = new Date(Date.now() - graceMs);
   const releasedRegistrations = await releaseUnusedRegistrations(db, cutoff);

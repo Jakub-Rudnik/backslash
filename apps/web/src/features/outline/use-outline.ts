@@ -3,7 +3,6 @@ import type { CollabSession } from "@/features/editor/use-collab";
 import { useDocValue } from "@/features/editor/use-doc-value";
 import { buildOutline, type OutlineHeading } from "@/features/outline/outline";
 
-/** A heading with the id of its file and its depth below the Outline's top level. */
 export interface OutlineEntry extends OutlineHeading {
   fileId: string;
   depth: number;
@@ -33,7 +32,6 @@ function readOutline(session: CollabSession): Outline {
   };
 }
 
-/** The project's Outline, kept up to date with everyone's edits. */
 export function useOutline(session: CollabSession | null): Outline {
   return useDocValue(session, readOutline, EMPTY);
 }

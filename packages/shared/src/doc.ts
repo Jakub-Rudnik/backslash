@@ -1,16 +1,3 @@
-/**
- * Project structure inside the collab Y.Doc:
- *
- *   files:   Y.Map<fileId, Y.Map{ path: string, content: Y.Text }>       text file
- *                          Y.Map{ path: string, hash: string, size: number } uploaded blob
- *   folders: Y.Map<path, true>   folders created explicitly, kept when empty
- *   project: Y.Map{ mainFileId: string }
- *   build:   Y.Map{ latest: SharedBuild, pdf: SharedBuild }   written by the server only
- *
- * Files are keyed by a stable id (not path), so renames don't recreate the Y.Text
- * and don't lose concurrent edits. Folders are implied by file paths; the folders map only
- * adds the ones that would otherwise disappear (new or emptied).
- */
 import * as Y from "yjs";
 import { BlobHash, DOC_BUILD_FIELD, MAX_FILES, SharedBuild } from "./index.ts";
 import { FilePath, findPathConflict, isTexFile, resolvePathConflicts } from "./paths.ts";
@@ -18,7 +5,6 @@ import { FilePath, findPathConflict, isTexFile, resolvePathConflicts } from "./p
 const DOC_FILES_FIELD = "files";
 const DOC_PROJECT_FIELD = "project";
 const DOC_FOLDERS_FIELD = "folders";
-/** single-file docs from before projects had files */
 const LEGACY_TEXT_FIELD = "source";
 const DEFAULT_MAIN_FILE = "main.tex";
 
@@ -45,7 +31,6 @@ function newFileId() {
     .replace(/\//g, "_");
 }
 
-/** All valid files (other clients may write garbage), with path conflicts resolved. */
 function listFiles(doc: Y.Doc): DocFile[] {
   const files: DocFile[] = [];
   for (const [id, entry] of filesMap(doc)) {
@@ -64,7 +49,6 @@ function listFiles(doc: Y.Doc): DocFile[] {
   return resolvePathConflicts(files);
 }
 
-/** Explicit folders; one clashing with a file (same path or under a file) is hidden, the file wins. */
 function listFolders(doc: Y.Doc, files: DocFile[] = listFiles(doc)): string[] {
   const paths = files.map((f) => f.path);
   return [...foldersMap(doc).keys()]
@@ -76,13 +60,11 @@ function parentDir(path: string) {
   return path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : "";
 }
 
-/** Records the folder `path` is in, so moving or deleting its last entry doesn't remove it. */
 function keepParentFolder(doc: Y.Doc, path: string) {
   const dir = parentDir(path);
   if (dir && !foldersMap(doc).has(dir)) foldersMap(doc).set(dir, true);
 }
 
-/** The chosen main file, falling back to main.tex or the first .tex file. */
 function getMainFile(doc: Y.Doc, files: DocFile[] = listFiles(doc)): DocTextFile | null {
   const tex = files.filter((f): f is DocTextFile => f.kind === "text" && isTexFile(f.path));
   const chosen = projectMap(doc).get("mainFileId");
@@ -97,7 +79,6 @@ function getMainFile(doc: Y.Doc, files: DocFile[] = listFiles(doc)): DocTextFile
 const INVALID_PATH = "Use letters, digits, '.', '_', '-' and '/' only";
 const PATH_TAKEN = "A file or folder with this name exists";
 
-/** Error message if `path` can't be used (invalid or taken), else null. */
 function validatePath(doc: Y.Doc, path: string, ignoreId?: string): string | null {
   if (!FilePath.safeParse(path).success) return INVALID_PATH;
   const files = listFiles(doc);
@@ -109,7 +90,6 @@ function validatePath(doc: Y.Doc, path: string, ignoreId?: string): string | nul
   return null;
 }
 
-/** Error message if a folder can't be created at `path`, else null. */
 function validateFolderPath(doc: Y.Doc, path: string): string | null {
   if (!FilePath.safeParse(path).success) return INVALID_PATH;
   const files = listFiles(doc);
@@ -157,7 +137,6 @@ function createBlobFile(doc: Y.Doc, path: string, hash: string, size: number): s
   return id;
 }
 
-/** Replaces the content of an existing file (re-upload), keeping its id. */
 function replaceFile(doc: Y.Doc, id: string, content: FileContent) {
   const entry = filesMap(doc).get(id);
   if (!entry) return;
@@ -176,7 +155,6 @@ function replaceFile(doc: Y.Doc, id: string, content: FileContent) {
 
 type FileContent = { text: string } | { hash: string; size: number };
 
-/** Creates the file, or replaces the content of the file at `path` (uploads). Returns its id. */
 function upsertFile(doc: Y.Doc, path: string, content: FileContent): string {
   const existing = listFiles(doc).find((f) => f.path === path);
   if (existing) {
@@ -212,7 +190,6 @@ function isInFolder(path: string, dir: string) {
 
 const isFolderOrInside = (path: string, dir: string) => path === dir || isInFolder(path, dir);
 
-/** Error message if folder `from` can't be renamed to `to`, else null. Merges into an existing `to`. */
 function validateFolderRename(doc: Y.Doc, from: string, to: string): string | null {
   if (!FilePath.safeParse(to).success) return INVALID_PATH;
   if (isInFolder(to, from)) return "Can't move a folder into itself";
@@ -258,10 +235,6 @@ function setMainFile(doc: Y.Doc, id: string) {
   projectMap(doc).set("mainFileId", id);
 }
 
-/**
- * Gives an empty doc a main.tex. Old single-file docs get their text moved into it.
- * Returns true if the doc changed.
- */
 function seedProject(doc: Y.Doc, defaultSource: string): boolean {
   if (filesMap(doc).size > 0) return false;
   const legacy = doc.getText(LEGACY_TEXT_FIELD);
@@ -274,10 +247,6 @@ function seedProject(doc: Y.Doc, defaultSource: string): boolean {
   return true;
 }
 
-/**
- * For observeDeep on the files map: true if files were added/removed/renamed/replaced,
- * false for plain text edits (those target a Y.Text, not a Y.Map).
- */
 function isFileTreeChange(events: Y.YEvent<Y.AbstractType<unknown>>[]): boolean {
   return events.some((e) => e.target instanceof Y.Map);
 }

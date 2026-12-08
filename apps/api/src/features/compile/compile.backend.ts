@@ -7,7 +7,6 @@ export class CompileTimeoutError extends Error {}
 
 export type CompileResponse = CompileResult & { jobId: string };
 
-/** Runs compiles; a job's output is only kept for a while after it finishes. */
 export type CompileBackend = {
   run(projectId: string, request: CompileRequest): Promise<CompileResponse>;
   pdfPath(jobId: string): string;

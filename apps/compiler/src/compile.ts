@@ -23,7 +23,6 @@ class MissingBlobError extends Error {
   }
 }
 
-/** Writes project files into `dir`; paths are validated upstream, re-checked here (path traversal). */
 async function writeFiles(dir: string, files: CompileJobData["files"]) {
   for (const file of files) {
     const target = resolve(dir, file.path);
@@ -66,7 +65,6 @@ export async function compileJob(
   }
 }
 
-/** A failed build may have left broken files (.aux), so the next one starts clean. */
 async function updateCache(
   result: CompileResult,
   outputDir: string,
