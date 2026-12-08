@@ -24,6 +24,7 @@ import {
   useImperativeHandle,
   useRef,
   useState,
+  type ClipboardEvent,
   type DragEvent,
   type KeyboardEvent,
   type MouseEvent,
@@ -83,6 +84,7 @@ type TreeNode = DirNode | FileNode;
 type Editing =
   | { kind: "create"; dir: string }
   | { kind: "create-folder"; dir: string }
+  | { kind: "paste"; dir: string; path: string; data: Blob }
   | { kind: "rename-file"; id: string; path: string }
   | { kind: "rename-folder"; path: string };
 
@@ -140,11 +142,13 @@ const indent = (depth: number) => ({ paddingLeft: 8 + depth * 14 });
 
 function PathInput({
   initial,
+  suggested = false,
   depth,
   onSubmit,
   onCancel,
 }: {
   initial: string;
+  suggested?: boolean;
   depth: number;
   onSubmit: (path: string) => string | null;
   onCancel: () => void;
@@ -154,7 +158,7 @@ function PathInput({
 
   function submit() {
     const path = value.trim();
-    if (!path || path === initial) return onCancel();
+    if (!path || (path === initial && !suggested)) return onCancel();
     setError(onSubmit(path));
   }
 
@@ -182,7 +186,7 @@ function PathInput({
         onKeyDown={onKeyDown}
         onBlur={() => {
           const path = value.trim();
-          if (!path || path === initial || onSubmit(path)) onCancel();
+          if (!path || (path === initial && !suggested) || onSubmit(path)) onCancel();
         }}
         aria-invalid={!!error}
         spellCheck={false}
@@ -217,6 +221,16 @@ function fileIcon(file: DocFile) {
 }
 
 const baseName = (path: string) => path.slice(path.lastIndexOf("/") + 1);
+
+function freePath(dir: string, name: string, taken: ReadonlySet<string>) {
+  const dot = name.lastIndexOf(".");
+  const [stem, ext] = dot > 0 ? [name.slice(0, dot), name.slice(dot)] : [name, ""];
+  for (let i = 1; ; i++) {
+    const base = i === 1 ? name : `${stem}-${i}${ext}`;
+    const path = dir ? `${dir}/${base}` : base;
+    if (!taken.has(path)) return path;
+  }
+}
 
 function canMove(item: Entry, dir: string) {
   if (parentDir(item.path) === dir) return false;
@@ -271,6 +285,7 @@ export function FileTree({
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
   const anchor = useRef<string | null>(null);
   const [referenceHint, setReferenceHint] = useState(false);
+  const [picked, setPicked] = useState<{ path: string; activeId: string | null } | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const [menuTarget, setMenuTarget] = useState<MenuTarget>({ kind: "root" });
   const fileInput = useRef<HTMLInputElement>(null);
@@ -282,6 +297,14 @@ export function FileTree({
   const tree = buildTree(project.files, project.folders);
   const mainPath = project.files.find((f) => f.id === project.mainId)?.path ?? null;
   const activePath = project.files.find((f) => f.id === activeId)?.path ?? null;
+  const folders = allFolders(tree);
+  const current =
+    picked &&
+    picked.activeId === activeId &&
+    (picked.path === "" || entryPaths(tree).includes(picked.path))
+      ? picked.path
+      : (activePath ?? "");
+  const currentDir = current === "" || folders.includes(current) ? current : parentDir(current);
   const selection = readOnly
     ? []
     : entryPaths(tree)
@@ -309,9 +332,13 @@ export function FileTree({
 
   const hasFiles = (e: DragEvent) => e.dataTransfer.types.includes("Files");
 
-  function dropTarget(e: DragEvent) {
-    const target = e.target instanceof Element ? e.target.closest<HTMLElement>("[data-dir]") : null;
-    return target?.dataset.dir ?? "";
+  function pick(path: string, id = activeId) {
+    setPicked({ path, activeId: id });
+  }
+
+  function dirAt(el: EventTarget | null) {
+    const row = el instanceof Element ? el.closest<HTMLElement>("[data-dir]") : null;
+    return row?.dataset.dir ?? "";
   }
 
   function expand(dir: string) {
@@ -385,7 +412,7 @@ export function FileTree({
 
   function onDragOver(e: DragEvent) {
     if (readOnly) return;
-    const dir = dropTarget(e);
+    const dir = dirAt(e.target);
     if (dragged.current) {
       if (!canMoveAll(dragged.current, dir)) return setDropDir(null);
       e.preventDefault();
@@ -427,13 +454,29 @@ export function FileTree({
     dragged.current = null;
     if (items) {
       e.preventDefault();
-      if (!readOnly && canMoveAll(items, dropTarget(e))) moveAll(items, dropTarget(e));
+      if (!readOnly && canMoveAll(items, dirAt(e.target))) moveAll(items, dirAt(e.target));
       return;
     }
     if (!hasFiles(e)) return;
     e.preventDefault();
     if (readOnly) return;
-    upload.drop(e.dataTransfer, dropTarget(e));
+    upload.drop(e.dataTransfer, dirAt(e.target));
+  }
+
+  function onPaste(e: ClipboardEvent) {
+    if (readOnly || editing || e.target instanceof HTMLInputElement) return;
+    const files = [...e.clipboardData.files];
+    const [file] = files;
+    if (!file) return;
+    e.preventDefault();
+    const dir = currentDir;
+    if (files.length > 1 || !file.type.startsWith("image/")) {
+      void upload.start(fromFileList(files), dir);
+      return;
+    }
+    const taken = new Set([...project.files.map((f) => f.path), ...project.folders]);
+    expand(dir);
+    setEditing({ kind: "paste", dir, path: freePath(dir, file.name, taken), data: file });
   }
 
   function startCreate(kind: "create" | "create-folder", dir: string) {
@@ -480,6 +523,23 @@ export function FileTree({
   }
 
   function renderCreate(dir: string, depth: number) {
+    if (editing?.kind === "paste" && editing.dir === dir) {
+      const { path: initial, data } = editing;
+      return (
+        <PathInput
+          initial={initial}
+          suggested
+          depth={depth}
+          onCancel={() => setEditing(null)}
+          onSubmit={(path) =>
+            attempt(
+              () => project.validatePath(path),
+              () => void upload.start([{ path, data }], ""),
+            )
+          }
+        />
+      );
+    }
     if (editing?.kind !== "create" && editing?.kind !== "create-folder") return null;
     if (editing.dir !== dir) return null;
     return (
@@ -510,7 +570,7 @@ export function FileTree({
           {label}
         </DropdownMenuSubTrigger>
         <DropdownMenuSubContent>
-          {["", ...allFolders(tree)].map((dir) => (
+          {["", ...folders].map((dir) => (
             <DropdownMenuItem
               key={dir}
               disabled={!canMoveAll(items, dir)}
@@ -671,6 +731,7 @@ export function FileTree({
         <div
           className={cn(
             "group/row flex items-center rounded-md select-none hover:bg-muted",
+            current === node.path && "bg-muted",
             selected.has(node.path) && "bg-primary/10 hover:bg-primary/15",
           )}
           data-dir={node.path}
@@ -680,7 +741,9 @@ export function FileTree({
           <button
             type="button"
             onClick={(e) => {
-              if (!select(e, node.path)) toggle(node.path);
+              if (select(e, node.path)) return;
+              toggle(node.path);
+              pick(node.path);
             }}
             className="flex h-7 min-w-0 flex-1 cursor-pointer items-center gap-1.5 text-left"
             style={indent(depth)}
@@ -736,14 +799,19 @@ export function FileTree({
         {...dragProps({ kind: "file", id: file.id, path: file.path })}
         className={cn(
           "group/row flex items-center rounded-md select-none hover:bg-muted",
-          file.id === activeId && "bg-muted font-medium",
+          "relative",
+          current === file.path && "bg-muted",
+          file.id === activeId &&
+            "font-medium before:absolute before:inset-y-1.5 before:left-0 before:w-0.5 before:rounded-full before:bg-brand",
           selected.has(file.path) && "bg-primary/10 hover:bg-primary/15",
         )}
       >
         <button
           type="button"
           onClick={(e) => {
-            if (!select(e, file.path)) onOpen(file.id);
+            if (select(e, file.path)) return;
+            pick(file.path, file.id);
+            onOpen(file.id);
           }}
           className="flex h-7 min-w-0 flex-1 cursor-pointer items-center gap-1.5 text-left"
           style={{ paddingLeft: indent(depth).paddingLeft + 20 }}
@@ -798,8 +866,9 @@ export function FileTree({
       >
         <ContextMenuTrigger
           data-file-tree-drop=""
+          tabIndex={-1}
           className={cn(
-            "min-h-0 flex-1 overflow-y-auto p-1",
+            "min-h-0 flex-1 overflow-y-auto p-1 outline-none",
             dropDir === "" && "bg-primary/5 ring-2 ring-primary/40 ring-inset",
           )}
           onContextMenu={(e) => {
@@ -810,9 +879,12 @@ export function FileTree({
           onClick={(e) => {
             const target = e.target instanceof Node ? e.target : null;
             const onRow = target instanceof Element && target.closest("[data-entry]") !== null;
-            if (target && e.currentTarget.contains(target) && !onRow) setSelected(new Set());
+            if (!target || !e.currentTarget.contains(target) || onRow) return;
+            setSelected(new Set());
+            pick("");
           }}
           onKeyDown={onKeyDown}
+          onPaste={onPaste}
           onDragOver={onDragOver}
           onDragLeave={(e) => {
             const inside =
@@ -825,7 +897,7 @@ export function FileTree({
           {renderNodes(tree, 0)}
           {project.files.length === 0 && project.folders.length === 0 && !editing && (
             <p className="p-3 text-xs text-muted-foreground">
-              No files yet.{!readOnly && " Drop files here."}
+              No files yet.{!readOnly && " Drop or paste files here."}
             </p>
           )}
         </ContextMenuTrigger>
