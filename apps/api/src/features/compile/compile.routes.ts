@@ -3,12 +3,14 @@ import { BlobHash, type CompileStarted } from "@backslash/shared";
 import { eq } from "drizzle-orm";
 import type { FastifyInstance } from "fastify";
 import { createReadStream } from "node:fs";
+import { stat } from "node:fs/promises";
 import * as z from "zod";
 import { requireProject } from "../../lib/access.ts";
 import { rateLimit } from "../../lib/rate-limit.ts";
 import type { RateLimitStore } from "@backslash/db/auth";
 import type { CompileBackend } from "./compile.backend.ts";
-import { blobExists, blobPath } from "../blobs/blob.store.ts";
+import { blobPath } from "../blobs/blob.store.ts";
+import { parseByteRange } from "./byte-range.ts";
 import { compileScheduler } from "./compile.scheduler.ts";
 import { buildCompileRequest, nextCompileSeq, recordCompile, savePdf } from "./compile.service.ts";
 import type { BuildPublisher, SnapshotSource } from "./collab.client.ts";
@@ -48,22 +50,34 @@ export async function compileRoutes(
     return reply.code(202).send({ seq } satisfies CompileStarted);
   });
 
-  app.get("/projects/:id/pdf/:hash", async (req, reply) => {
-    const access = await requireProject(db, req, reply, "viewer");
-    if (!access) return reply;
-    const params = PdfParams.safeParse(req.params);
-    if (!params.success) return reply.code(400).send({ error: "Invalid hash" });
-    const { hash } = params.data;
-    const [project] = await db
-      .select({ pdfHash: projects.pdfHash })
-      .from(projects)
-      .where(eq(projects.id, access.projectId));
-    if (project?.pdfHash !== hash || !(await blobExists(blobDir, hash))) {
-      return reply.code(404).send({ error: "PDF not found" });
-    }
-    return reply
-      .type("application/pdf")
-      .header("Cache-Control", "private, max-age=31536000, immutable")
-      .send(createReadStream(blobPath(blobDir, hash)));
+  app.route({
+    method: ["GET", "HEAD"],
+    url: "/projects/:id/pdf/:hash",
+    handler: async (req, reply) => {
+      const access = await requireProject(db, req, reply, "viewer");
+      if (!access) return reply;
+      const params = PdfParams.safeParse(req.params);
+      if (!params.success) return reply.code(400).send({ error: "Invalid hash" });
+      const { hash } = params.data;
+      const [project] = await db
+        .select({ pdfHash: projects.pdfHash })
+        .from(projects)
+        .where(eq(projects.id, access.projectId));
+      const path = blobPath(blobDir, hash);
+      const file = project?.pdfHash === hash ? await stat(path).catch(() => null) : null;
+      if (!file?.isFile()) return reply.code(404).send({ error: "PDF not found" });
+      const { size } = file;
+      const range = parseByteRange(req.headers.range, size);
+      reply.header("Accept-Ranges", "bytes");
+      if (range === "unsatisfiable") {
+        return reply.code(416).header("Content-Range", `bytes */${size}`).send();
+      }
+      reply.type("application/pdf").header("Cache-Control", "private, max-age=31536000, immutable");
+      const { start, end } = range ?? { start: 0, end: size - 1 };
+      if (range) reply.code(206).header("Content-Range", `bytes ${start}-${end}/${size}`);
+      reply.header("Content-Length", end - start + 1);
+      if (req.method === "HEAD") return reply.send();
+      return reply.send(createReadStream(path, range ?? undefined));
+    },
   });
 }

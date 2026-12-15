@@ -209,6 +209,20 @@ test("keeps the project's PDF, collects the one it replaced and doesn't count it
     request({ method: "GET", url: `/api/projects/${project}/pdf/${hash}` });
   expect((await pdf(current)).statusCode).toBe(200);
   expect((await pdf(replaced)).statusCode).toBe(404);
+
+  const url = `/api/projects/${project}/pdf/${current}`;
+  const size = (await pdf(current)).rawPayload.length;
+  const head = await request({ method: "HEAD", url });
+  expect(head.statusCode).toBe(200);
+  expect(head.headers["content-length"]).toBe(String(size));
+  expect(head.rawPayload.length).toBe(0);
+  const part = await request({ method: "GET", url, headers: { range: "BYTES=0-3" } });
+  expect(part.statusCode).toBe(206);
+  expect(part.headers["content-range"]).toBe(`bytes 0-3/${size}`);
+  expect(part.rawPayload.length).toBe(4);
+  const past = await request({ method: "GET", url, headers: { range: `bytes=${size}-` } });
+  expect(past.statusCode).toBe(416);
+  expect(past.headers["content-type"]).toBeUndefined();
 });
 
 test("a re-upload keeps a file that is collected concurrently", async () => {
