@@ -59,6 +59,7 @@ import type { Peer } from "@/features/editor/use-collab";
 import type { ProjectFiles } from "@/features/files/use-project-files";
 import type { useUpload } from "@/features/files/use-upload";
 import { downloadFile, downloadZip } from "@/features/files/download";
+import { carriesFiles, isOwnDrag, startFileDrag } from "@/features/files/file-drag";
 import { previewType } from "@/features/files/mime";
 import { fromFileList } from "@/features/files/upload-sources";
 
@@ -335,8 +336,6 @@ export function FileTree({
     pickFiles: () => pickFiles(""),
   }));
 
-  const hasFiles = (e: DragEvent) => e.dataTransfer.types.includes("Files");
-
   function pick(path: string, id = activeId) {
     setPicked({ path, activeId: id });
   }
@@ -395,18 +394,26 @@ export function FileTree({
     return false;
   }
 
+  function filesIn(items: Entry[]) {
+    return items.flatMap((item) => {
+      const base = parentDir(item.path);
+      return project.files
+        .filter((f) => (item.kind === "file" ? f.id === item.id : isInFolder(f.path, item.path)))
+        .map((file) => ({ file, path: base ? file.path.slice(base.length + 1) : file.path }));
+    });
+  }
+
   function dragProps(item: Entry) {
-    if (readOnly || editing) return {};
+    if (editing) return {};
     return {
       draggable: true,
       onDragStart: (e: DragEvent) => {
-        if (inSelection(item)) dragged.current = selection;
-        else {
-          dragged.current = [item];
-          setSelected(new Set());
-        }
-        e.dataTransfer.effectAllowed = "move";
-        e.dataTransfer.setData("text/plain", dragged.current.map((i) => i.path).join("\n"));
+        const items = inSelection(item) ? selection : [item];
+        if (!inSelection(item)) setSelected(new Set());
+        if (!readOnly) dragged.current = items;
+        e.dataTransfer.effectAllowed = readOnly ? "copy" : "copyMove";
+        e.dataTransfer.setData("text/plain", items.map((i) => i.path).join("\n"));
+        startFileDrag(e.dataTransfer, projectId, filesIn(items));
       },
       onDragEnd: () => {
         dragged.current = null;
@@ -415,15 +422,21 @@ export function FileTree({
     };
   }
 
+  function movedItems(dt: DataTransfer) {
+    if (!isOwnDrag(dt)) dragged.current = null;
+    return dragged.current;
+  }
+
   function onDragOver(e: DragEvent) {
     if (readOnly) return;
     const dir = dirAt(e.target);
-    if (dragged.current) {
-      if (!canMoveAll(dragged.current, dir)) return setDropDir(null);
+    const items = movedItems(e.dataTransfer);
+    if (items) {
+      if (!canMoveAll(items, dir)) return setDropDir(null);
       e.preventDefault();
       e.dataTransfer.dropEffect = "move";
       setDropDir(dir);
-    } else if (hasFiles(e)) {
+    } else if (carriesFiles(e.dataTransfer)) {
       e.preventDefault();
       e.dataTransfer.dropEffect = "copy";
       setDropDir(dir);
@@ -455,14 +468,14 @@ export function FileTree({
 
   function onDrop(e: DragEvent) {
     setDropDir(null);
-    const items = dragged.current;
+    const items = movedItems(e.dataTransfer);
     dragged.current = null;
     if (items) {
       e.preventDefault();
       if (!readOnly && canMoveAll(items, dirAt(e.target))) moveAll(items, dirAt(e.target));
       return;
     }
-    if (!hasFiles(e)) return;
+    if (!carriesFiles(e.dataTransfer)) return;
     e.preventDefault();
     if (readOnly) return;
     upload.drop(e.dataTransfer, dirAt(e.target));

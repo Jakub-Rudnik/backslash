@@ -1,7 +1,15 @@
-import { MAX_BLOB_SIZE, MAX_FILES } from "@backslash/shared";
+import {
+  extension,
+  FilePath,
+  findPathConflict,
+  MAX_BLOB_SIZE,
+  MAX_FILES,
+  sanitizePath,
+} from "@backslash/shared";
 import { unzip } from "fflate";
 
-export type RawUpload = { path: string; data: Blob };
+export type CopiedFile = { text: string } | { projectId: string; hash: string; size: number };
+export type RawUpload = { path: string; data: Blob } | { path: string; copy: CopiedFile };
 
 const IGNORED = /(^|\/)(__MACOSX|\.DS_Store|Thumbs\.db|desktop\.ini)(\/|$)|(^|\/)\./;
 const MAX_ZIP_TOTAL = 100 * 1024 * 1024;
@@ -86,4 +94,55 @@ export async function fromZip(zip: Blob): Promise<RawUpload[]> {
     path: paths[i]!,
     data: new Blob([files[name]!.slice()]),
   }));
+}
+
+export const message = (err: unknown) => (err instanceof Error ? err.message : String(err));
+
+export async function prepare(
+  raw: RawUpload[],
+  dir: string,
+  existing: Set<string>,
+  folders: string[],
+  failed: string[],
+) {
+  const expanded: RawUpload[] = [];
+  for (const r of raw) {
+    if ("copy" in r || extension(r.path) !== "zip") {
+      expanded.push(r);
+      continue;
+    }
+    try {
+      expanded.push(...(await fromZip(r.data)));
+    } catch (err) {
+      failed.push(`${r.path}: ${message(err)}`);
+    }
+  }
+
+  const byPath = new Map<string, RawUpload>();
+  for (const r of expanded.filter((r) => !isIgnored(r.path))) {
+    const path = sanitizePath(dir ? `${dir}/${r.path}` : r.path);
+    if (byPath.has(path)) failed.push(`${path}: more than one dropped file has this name`);
+    else byPath.set(path, { ...r, path });
+  }
+
+  const taken = [...existing];
+  const items: RawUpload[] = [];
+  for (const item of byPath.values()) {
+    if (!existing.has(item.path)) {
+      const error = !FilePath.safeParse(item.path).success
+        ? "invalid name"
+        : findPathConflict([...taken, item.path], folders)
+          ? "a file or folder with this name exists"
+          : taken.length >= MAX_FILES
+            ? `a project can have at most ${MAX_FILES} files`
+            : null;
+      if (error) {
+        failed.push(`${item.path}: ${error}`);
+        continue;
+      }
+      taken.push(item.path);
+    }
+    items.push(item);
+  }
+  return items;
 }
