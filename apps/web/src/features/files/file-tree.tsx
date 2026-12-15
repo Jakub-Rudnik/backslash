@@ -534,6 +534,7 @@ export function FileTree({
       );
     if (item.kind === "folder") {
       const files = project.files.filter((f) => isInFolder(f.path, item.path));
+      if (files.length === 0) return;
       const name = `${baseName(item.path)}.zip`;
       downloadZip(projectId, files, name, parentDir(item.path)).catch(fail);
       return;
@@ -542,10 +543,12 @@ export function FileTree({
     if (file) downloadFile(projectId, file).catch(fail);
   }
 
-  function copyPath(path: string) {
-    navigator.clipboard
-      .writeText(path)
-      .catch(() => upload.report(`Couldn't copy ${path} to the clipboard`));
+  async function copyPath(path: string) {
+    try {
+      await navigator.clipboard.writeText(path);
+    } catch {
+      upload.report(`Couldn't copy ${path} to the clipboard`);
+    }
   }
 
   function renderShareItems(item: Entry) {
@@ -557,7 +560,7 @@ export function FileTree({
           <HugeiconsIcon icon={Download04Icon} />
           {item.kind === "folder" ? "Download as ZIP" : "Download"}
         </DropdownMenuItem>
-        <DropdownMenuItem onClick={() => copyPath(item.path)}>
+        <DropdownMenuItem onClick={() => void copyPath(item.path)}>
           <HugeiconsIcon icon={Copy01Icon} />
           Copy path
         </DropdownMenuItem>
@@ -742,6 +745,8 @@ export function FileTree({
     );
   }
 
+  const menuContent = menuItems(menuTarget);
+
   function renderNodes(nodes: TreeNode[], depth: number): ReactNode {
     return nodes.map((node) =>
       node.kind === "dir" ? renderDir(node, depth) : renderFile(node, depth),
@@ -902,11 +907,11 @@ export function FileTree({
         }}
       />
       <ContextMenu
-        open={menuOpen}
+        open={menuOpen && menuContent !== null}
         onOpenChange={(open, details) => {
           if (!open) return setMenuOpen(false);
           const target = targetOf(details.event.target);
-          if (readOnly && target.kind === "root") return;
+          if (readOnly && target.kind === "root") return details.cancel();
           setMenuTarget(target);
           setMenuOpen(true);
         }}
@@ -948,7 +953,7 @@ export function FileTree({
             </p>
           )}
         </ContextMenuTrigger>
-        <ContextMenuContent className="w-56">{menuItems(menuTarget)}</ContextMenuContent>
+        <ContextMenuContent className="w-56">{menuContent}</ContextMenuContent>
       </ContextMenu>
 
       {(upload.progress || upload.errors.length > 0) && (

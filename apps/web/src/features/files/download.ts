@@ -18,8 +18,9 @@ function save(blob: Blob, name: string) {
 }
 
 export async function downloadFile(projectId: string, file: DocFile) {
-  const bytes = await fileBytes(projectId, file);
-  save(new Blob([bytes.slice()]), file.path.slice(file.path.lastIndexOf("/") + 1));
+  const blob =
+    file.kind === "text" ? new Blob([file.text.toJSON()]) : await fetchBlob(projectId, file.hash);
+  save(blob, file.path.slice(file.path.lastIndexOf("/") + 1));
 }
 
 export async function downloadZip(projectId: string, files: DocFile[], name: string, base = "") {
