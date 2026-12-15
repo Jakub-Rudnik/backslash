@@ -1,7 +1,7 @@
 import { BlobHash } from "@backslash/shared";
 import { filesMap } from "@backslash/shared/doc";
 import { collabDocuments, projectBlobs, projects, type Db, type Executor } from "@backslash/db";
-import { and, eq, lt, notInArray, sql } from "drizzle-orm";
+import { and, eq, lt, notInArray, or, sql } from "drizzle-orm";
 import { readdir, rm, stat } from "node:fs/promises";
 import { join } from "node:path";
 import * as Y from "yjs";
@@ -18,12 +18,12 @@ export async function isReferenced(db: Executor, hash: string) {
     .where(eq(projectBlobs.hash, hash))
     .limit(1);
   if (upload) return true;
-  const [pdf] = await db
+  const [build] = await db
     .select({ id: projects.id })
     .from(projects)
-    .where(eq(projects.pdfHash, hash))
+    .where(or(eq(projects.pdfHash, hash), eq(projects.synctexHash, hash)))
     .limit(1);
-  return !!pdf;
+  return !!build;
 }
 
 function hashesInDoc(state: Uint8Array | undefined) {

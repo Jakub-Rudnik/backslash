@@ -3,6 +3,7 @@ import { getMainFile, listFiles } from "@backslash/shared/doc";
 import { compiles, isForeignKeyViolation, projectBlobs, projects, type Db } from "@backslash/db";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { createReadStream } from "node:fs";
+import { stat } from "node:fs/promises";
 import * as Y from "yjs";
 import { MB } from "../../lib/usage.ts";
 import { lockBlob } from "../blobs/blob.gc.ts";
@@ -57,22 +58,37 @@ export async function buildCompileRequest(
   return parsed.data;
 }
 
-export async function savePdf(db: Db, blobDir: string, projectId: string, path: string) {
-  let hash: string;
+export type BuildFiles = { pdf: string; synctex: string };
+
+async function storeSynctex(blobDir: string, path: string) {
+  if (!(await stat(path).catch(() => null))) return null;
   try {
-    ({ hash } = await storeBlob(blobDir, createReadStream(path), MAX_PDF_SIZE));
+    return (await storeBlob(blobDir, createReadStream(path), MAX_PDF_SIZE)).hash;
+  } catch (err) {
+    if (err instanceof BlobTooLargeError) return null;
+    throw err;
+  }
+}
+
+export async function saveBuild(db: Db, blobDir: string, projectId: string, files: BuildFiles) {
+  let pdfHash: string;
+  try {
+    ({ hash: pdfHash } = await storeBlob(blobDir, createReadStream(files.pdf), MAX_PDF_SIZE));
   } catch (err) {
     if (err instanceof BlobTooLargeError) {
       throw new CompileInputError(`The PDF is larger than ${MAX_PDF_SIZE / MB} MB`);
     }
     throw err;
   }
+  const synctex = await storeSynctex(blobDir, files.synctex);
   await db.transaction(async (tx) => {
-    await lockBlob(tx, hash);
-    if (!(await blobExists(blobDir, hash))) throw new Error("PDF collected while saving");
-    await tx.update(projects).set({ pdfHash: hash }).where(eq(projects.id, projectId));
+    await lockBlob(tx, pdfHash);
+    if (synctex) await lockBlob(tx, synctex);
+    if (!(await blobExists(blobDir, pdfHash))) throw new Error("PDF collected while saving");
+    const synctexHash = synctex && (await blobExists(blobDir, synctex)) ? synctex : null;
+    await tx.update(projects).set({ pdfHash, synctexHash }).where(eq(projects.id, projectId));
   });
-  return hash;
+  return pdfHash;
 }
 
 export async function recordCompile(db: Db, record: CompileRecord) {

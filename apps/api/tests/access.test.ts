@@ -32,7 +32,7 @@ const compile: CompileBackend = {
     jobs.set(jobId, { projectId, request });
     return { jobId, status: "success", log: "", errors: [] };
   },
-  pdfPath: () => join(import.meta.dirname, "access.test.ts"),
+  outputPath: () => join(import.meta.dirname, "access.test.ts"),
 };
 
 type User = { cookie: string; id: string };

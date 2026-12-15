@@ -1,3 +1,4 @@
+import { COMPILE_WORKDIR } from "@backslash/shared";
 import { execFile, spawn } from "node:child_process";
 import { lstatSync, readlinkSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -68,7 +69,7 @@ function bwrapArgs(inputDir: string, cacheDir: string, outputDir: string) {
     "--size",
     String(DISK_LIMIT_BYTES),
     "--tmpfs",
-    "/work",
+    COMPILE_WORKDIR,
     "--ro-bind",
     inputDir,
     "/in",
@@ -79,16 +80,16 @@ function bwrapArgs(inputDir: string, cacheDir: string, outputDir: string) {
     outputDir,
     "/out",
     "--chdir",
-    "/work",
+    COMPILE_WORKDIR,
   ];
 }
 
 const SCRIPT = `
-cp -R /in/. /work/ || exit ${INPUT_TOO_LARGE}
-if [ -d /cache ]; then cp -Rn /cache/. /work/ 2>/dev/null; fi
+cp -R /in/. ${COMPILE_WORKDIR}/ || exit ${INPUT_TOO_LARGE}
+if [ -d /cache ]; then cp -Rn /cache/. ${COMPILE_WORKDIR}/ 2>/dev/null; fi
 touch /tmp/.started
 prlimit --nproc=${MAX_PROCESSES} --as=${MEMORY_LIMIT_BYTES} -- \\
-  latexmk -pdf -norc -interaction=nonstopmode -halt-on-error -no-shell-escape -file-line-error \\
+  latexmk -pdf -synctex=1 -norc -interaction=nonstopmode -halt-on-error -no-shell-escape -file-line-error \\
   -jobname=${OUTPUT} "./$1"
 code=$?
 find . -type f > /tmp/.files || exit ${OUTPUT_FAILED}

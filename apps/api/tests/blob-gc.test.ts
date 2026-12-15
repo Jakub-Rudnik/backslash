@@ -12,7 +12,7 @@ import * as Y from "yjs";
 import { buildApp } from "../src/app.ts";
 import { collectGarbage } from "../src/features/blobs/blob.gc.ts";
 import type { CompileBackend } from "../src/features/compile/compile.backend.ts";
-import { savePdf } from "../src/features/compile/compile.service.ts";
+import { saveBuild } from "../src/features/compile/compile.service.ts";
 import { memoryRateLimits } from "../src/lib/rate-limit.ts";
 
 const DB_URL =
@@ -26,7 +26,7 @@ let cookie: string;
 
 const unused: CompileBackend = {
   run: () => Promise.reject(new Error("unused")),
-  pdfPath: () => "",
+  outputPath: () => "",
 };
 
 const unique = (content: string) => `${content} ${crypto.randomUUID()}`;
@@ -188,30 +188,43 @@ test("collects files no project uses and keeps the ones in use", async () => {
   ).toBe(200);
 });
 
-test("keeps the project's PDF, collects the one it replaced and doesn't count it as storage", async () => {
+test("keeps the project's PDF and SyncTeX, collects the ones they replaced and doesn't count them as storage", async () => {
   const project = await createProject();
   const storage = await storageUsed();
-  const compiled = async (content: string) => {
+  const output = async (content: string) => {
     const path = join(blobDir, `.tmp-compiled-${crypto.randomUUID()}`);
     await writeFile(path, content);
-    return savePdf(db, blobDir, project, path);
+    return path;
   };
-  const replaced = await compiled(unique("first PDF"));
-  const current = await compiled(unique("second PDF"));
-  await backdate(null, replaced, current);
+  const compiled = async (name: string) => {
+    const synctex = unique(`${name} SyncTeX`);
+    const pdf = await saveBuild(db, blobDir, project, {
+      pdf: await output(unique(`${name} PDF`)),
+      synctex: await output(synctex),
+    });
+    return { pdf, synctex: sha256(synctex) };
+  };
+  const replaced = await compiled("first");
+  const current = await compiled("second");
+  await backdate(null, replaced.pdf, replaced.synctex, current.pdf, current.synctex);
 
   await collectGarbage(db, blobDir, HOUR);
 
-  expect(await exists(replaced)).toBe(false);
-  expect(await exists(current)).toBe(true);
+  expect(await exists(replaced.pdf)).toBe(false);
+  expect(await exists(replaced.synctex)).toBe(false);
+  expect(await exists(current.pdf)).toBe(true);
+  expect(await exists(current.synctex)).toBe(true);
   expect(await storageUsed()).toBe(storage);
-  const pdf = (hash: string) =>
-    request({ method: "GET", url: `/api/projects/${project}/pdf/${hash}` });
-  expect((await pdf(current)).statusCode).toBe(200);
-  expect((await pdf(replaced)).statusCode).toBe(404);
+  const get = (path: string) => request({ method: "GET", url: `/api/projects/${project}${path}` });
+  expect((await get(`/pdf/${current.pdf}`)).statusCode).toBe(200);
+  expect((await get(`/pdf/${replaced.pdf}`)).statusCode).toBe(404);
+  const synctex = await get(`/pdf/${current.pdf}/synctex`);
+  expect(synctex.statusCode).toBe(200);
+  expect(synctex.headers["content-type"]).toBe("application/gzip");
+  expect((await get(`/pdf/${replaced.pdf}/synctex`)).statusCode).toBe(404);
 
-  const url = `/api/projects/${project}/pdf/${current}`;
-  const size = (await pdf(current)).rawPayload.length;
+  const url = `/api/projects/${project}/pdf/${current.pdf}`;
+  const size = (await get(`/pdf/${current.pdf}`)).rawPayload.length;
   const head = await request({ method: "HEAD", url });
   expect(head.statusCode).toBe(200);
   expect(head.headers["content-length"]).toBe(String(size));

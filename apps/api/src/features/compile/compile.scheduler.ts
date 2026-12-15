@@ -18,7 +18,7 @@ export type SchedulerDeps = {
   nextSeq: (projectId: string) => Promise<number | null>;
   prepare: (projectId: string) => Promise<CompileRequest>;
   backend: CompileBackend;
-  savePdf: (projectId: string, jobId: string) => Promise<string>;
+  saveBuild: (projectId: string, jobId: string) => Promise<string>;
   publish: (projectId: string, build: SharedBuild) => Promise<void>;
   record: (compile: CompileRecord) => Promise<void>;
   log: FastifyBaseLogger;
@@ -31,7 +31,7 @@ export function compileScheduler({
   nextSeq,
   prepare,
   backend,
-  savePdf,
+  saveBuild,
   publish,
   record,
   log,
@@ -55,7 +55,7 @@ export function compileScheduler({
       const result = await backend.run(projectId, await prepare(projectId));
       build = {
         seq,
-        pdfHash: result.status === "success" ? await savePdf(projectId, result.jobId) : null,
+        pdfHash: result.status === "success" ? await saveBuild(projectId, result.jobId) : null,
         status: result.status,
         errors: result.errors,
         by: by.name,

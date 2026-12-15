@@ -32,10 +32,12 @@ export const projects = pgTable(
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
     compileSeq: integer("compile_seq").notNull().default(0),
     pdfHash: text("pdf_hash"),
+    synctexHash: text("synctex_hash"),
   },
   (t) => [
     index("projects_owner_id_idx").on(t.ownerId),
     index("projects_pdf_hash_idx").on(t.pdfHash),
+    index("projects_synctex_hash_idx").on(t.synctexHash),
   ],
 );
 
