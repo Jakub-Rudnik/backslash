@@ -4,7 +4,9 @@ import {
   ArrowDown01Icon,
   ArrowRight01Icon,
   Cancel01Icon,
+  Copy01Icon,
   Delete02Icon,
+  Download04Icon,
   File01Icon,
   FileAddIcon,
   Folder01Icon,
@@ -56,10 +58,12 @@ import {
 import type { Peer } from "@/features/editor/use-collab";
 import type { ProjectFiles } from "@/features/files/use-project-files";
 import type { useUpload } from "@/features/files/use-upload";
+import { downloadFile, downloadZip } from "@/features/files/download";
 import { previewType } from "@/features/files/mime";
 import { fromFileList } from "@/features/files/upload-sources";
 
 type FileTreeProps = {
+  projectId: string;
   project: ProjectFiles;
   upload: ReturnType<typeof useUpload>;
   readOnly?: boolean;
@@ -270,6 +274,7 @@ function hideReferenceHint() {
 }
 
 export function FileTree({
+  projectId,
   project,
   upload,
   readOnly = false,
@@ -522,6 +527,47 @@ export function FileTree({
     setSelected(new Set());
   }
 
+  function download(item: Entry) {
+    const fail = (err: unknown) =>
+      upload.report(
+        `Couldn't download ${item.path}: ${err instanceof Error ? err.message : String(err)}`,
+      );
+    if (item.kind === "folder") {
+      const files = project.files.filter((f) => isInFolder(f.path, item.path));
+      if (files.length === 0) return;
+      const name = `${baseName(item.path)}.zip`;
+      downloadZip(projectId, files, name, parentDir(item.path)).catch(fail);
+      return;
+    }
+    const file = project.files.find((f) => f.id === item.id);
+    if (file) downloadFile(projectId, file).catch(fail);
+  }
+
+  async function copyPath(path: string) {
+    try {
+      await navigator.clipboard.writeText(path);
+    } catch {
+      upload.report(`Couldn't copy ${path} to the clipboard`);
+    }
+  }
+
+  function renderShareItems(item: Entry) {
+    const empty =
+      item.kind === "folder" && !project.files.some((f) => isInFolder(f.path, item.path));
+    return (
+      <>
+        <DropdownMenuItem disabled={empty} onClick={() => download(item)}>
+          <HugeiconsIcon icon={Download04Icon} />
+          {item.kind === "folder" ? "Download as ZIP" : "Download"}
+        </DropdownMenuItem>
+        <DropdownMenuItem onClick={() => void copyPath(item.path)}>
+          <HugeiconsIcon icon={Copy01Icon} />
+          Copy path
+        </DropdownMenuItem>
+      </>
+    );
+  }
+
   function renderCreate(dir: string, depth: number) {
     if (editing?.kind === "paste" && editing.dir === dir) {
       const { path: initial, data } = editing;
@@ -586,6 +632,8 @@ export function FileTree({
   }
 
   function menuItems(target: MenuTarget) {
+    if (readOnly)
+      return target.kind === "file" || target.kind === "folder" ? renderShareItems(target) : null;
     if (target.kind === "selection") {
       const hasMain = containsMain(target.items, mainPath);
       const count = `${target.items.length} items`;
@@ -649,6 +697,8 @@ export function FileTree({
           </DropdownMenuItem>
           {renderMoveTo([target])}
           <DropdownMenuSeparator />
+          {renderShareItems(target)}
+          <DropdownMenuSeparator />
           <DropdownMenuItem
             variant="destructive"
             disabled={hasMain}
@@ -679,6 +729,8 @@ export function FileTree({
           </DropdownMenuItem>
         )}
         <DropdownMenuSeparator />
+        {renderShareItems(target)}
+        <DropdownMenuSeparator />
         <DropdownMenuItem
           variant="destructive"
           disabled={isMain}
@@ -692,6 +744,8 @@ export function FileTree({
       </>
     );
   }
+
+  const menuContent = menuItems(menuTarget);
 
   function renderNodes(nodes: TreeNode[], depth: number): ReactNode {
     return nodes.map((node) =>
@@ -755,9 +809,7 @@ export function FileTree({
             <HugeiconsIcon icon={Folder01Icon} className="size-4 shrink-0 text-muted-foreground" />
             <span className="truncate">{node.name}</span>
           </button>
-          {!readOnly && (
-            <RowMenu>{menuItems(targetFor({ kind: "folder", path: node.path }))}</RowMenu>
-          )}
+          <RowMenu>{menuItems(targetFor({ kind: "folder", path: node.path }))}</RowMenu>
         </div>
         {open && (
           <>
@@ -836,9 +888,7 @@ export function FileTree({
             ))}
           </span>
         </button>
-        {!readOnly && (
-          <RowMenu>{menuItems(targetFor({ kind: "file", id: file.id, path: file.path }))}</RowMenu>
-        )}
+        <RowMenu>{menuItems(targetFor({ kind: "file", id: file.id, path: file.path }))}</RowMenu>
       </div>
     );
   }
@@ -857,11 +907,13 @@ export function FileTree({
         }}
       />
       <ContextMenu
-        disabled={readOnly}
-        open={menuOpen}
+        open={menuOpen && menuContent !== null}
         onOpenChange={(open, details) => {
-          if (open) setMenuTarget(targetOf(details.event.target));
-          setMenuOpen(open);
+          if (!open) return setMenuOpen(false);
+          const target = targetOf(details.event.target);
+          if (readOnly && target.kind === "root") return details.cancel();
+          setMenuTarget(target);
+          setMenuOpen(true);
         }}
       >
         <ContextMenuTrigger
@@ -901,7 +953,7 @@ export function FileTree({
             </p>
           )}
         </ContextMenuTrigger>
-        <ContextMenuContent className="w-56">{menuItems(menuTarget)}</ContextMenuContent>
+        <ContextMenuContent className="w-56">{menuContent}</ContextMenuContent>
       </ContextMenu>
 
       {(upload.progress || upload.errors.length > 0) && (

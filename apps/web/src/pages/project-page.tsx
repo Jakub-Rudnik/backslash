@@ -46,7 +46,7 @@ import { useUpload } from "@/features/files/use-upload";
 import { useTheme } from "@/hooks/use-theme";
 import { mod, useShortcut } from "@/hooks/use-shortcut";
 import { api, ApiError, pdfUrl } from "@/lib/api";
-import { downloadProjectZip } from "@/features/files/zip-export";
+import { downloadZip as zipFiles } from "@/features/files/download";
 
 const ZOOM_STEPS = [0.5, 0.75, 1, 1.25, 1.5, 2, 3];
 const DEFAULT_ZOOM_STEP = 2;
@@ -202,7 +202,7 @@ function ProjectEditor({
   const pdf = build.pdf?.pdfHash ? pdfUrl(projectId, build.pdf.pdfHash) : null;
 
   function downloadZip() {
-    downloadProjectZip(projectId, project.files, `${fileBase}.zip`).catch((err: unknown) =>
+    zipFiles(projectId, project.files, `${fileBase}.zip`).catch((err: unknown) =>
       upload.report(`ZIP download failed: ${err instanceof Error ? err.message : String(err)}`),
     );
   }
@@ -238,6 +238,7 @@ function ProjectEditor({
   }
 
   const viewContext: ViewContext = {
+    projectId,
     session,
     project,
     upload,

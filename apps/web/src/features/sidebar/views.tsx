@@ -18,6 +18,7 @@ import { SearchView } from "@/features/search/search-view";
 import type { ViewId } from "@/features/sidebar/layout-settings";
 
 export interface ViewContext {
+  projectId: string;
   session: CollabSession | null;
   project: ProjectFiles;
   upload: ReturnType<typeof useUpload>;
@@ -94,6 +95,7 @@ export const VIEWS: SidebarView[] = [
     render: (ctx) => (
       <FileTree
         ref={ctx.fileTree.ref}
+        projectId={ctx.projectId}
         project={ctx.project}
         upload={ctx.upload}
         readOnly={ctx.readOnly}
