@@ -1,6 +1,6 @@
 import type { CompileError, ProjectRole, ProjectSummary } from "@backslash/shared";
 import type { HocuspocusProvider } from "@hocuspocus/provider";
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { Download04Icon, MinusSignIcon, PlayIcon, PlusSignIcon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
@@ -195,6 +195,7 @@ function ProjectEditor({
   const [reveal, setReveal] = useState<(Reveal & { fileId: string }) | null>(null);
   const [syncError, setSyncError] = useState<Error | null>(null);
   const mainFile = project.files.find((f) => f.id === project.mainId) ?? null;
+  const filePaths = useMemo(() => project.files.map((f) => f.path), [project.files]);
   const upload = useUpload(projectId, project, (id) => openFile(id));
 
   const fileBase = name.replace(/[^\w.-]+/g, "-") || "project";
@@ -406,6 +407,7 @@ function ProjectEditor({
       <LatexEditor
         ytext={active.text}
         path={active.path}
+        files={filePaths}
         reveal={reveal?.fileId === active.id ? reveal : null}
         readOnly={readOnly}
         awareness={session.provider.awareness}
