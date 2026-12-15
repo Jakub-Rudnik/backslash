@@ -2,6 +2,10 @@ import { COMPILE_WORKDIR } from "@backslash/shared";
 
 export type SourceLocation = { file: string; line: number };
 
+export type PdfRect = { left: number; right: number; top: number; bottom: number };
+
+export type PdfSpot = { page: number; rects: PdfRect[] };
+
 type Origin = { tag: number; line: number };
 type Leaf = Origin & { x: number };
 type Box = Origin & {
@@ -19,6 +23,7 @@ export type Synctex = {
 };
 
 const SP_PER_BP = 65781.76;
+const MIN_WIDTH = 0.5;
 const RECORD =
   /^([[(hvxkg$])(\d+),(\d+)(?:,-?\d+)?:(-?\d+),(-?\d+)(?::(-?\d+)(?:,(-?\d+),(-?\d+))?)?/;
 const HEADER = /^(Input|Unit|Magnification):(?:(\d+):)?(.*)$/;
@@ -119,6 +124,72 @@ function originIn(box: Box, x: number, known: (tag: number) => boolean): Origin 
   }
   if (best) return best;
   return known(box.tag) ? box : null;
+}
+
+function ownLeaves(box: Box) {
+  const start = box.leaves.findIndex((leaf) => leaf.tag !== box.tag || leaf.line !== box.line);
+  return start === -1 ? [] : box.leaves.slice(start);
+}
+
+function rectOf(box: Box, origin: Origin): PdfRect | null {
+  const leaves = ownLeaves(box);
+  if (leaves.length === 0) {
+    if (box.tag !== origin.tag || box.line !== origin.line) return null;
+    return { left: box.left, right: box.right, top: box.top, bottom: box.bottom };
+  }
+  const matches = (leaf: Leaf) => leaf.tag === origin.tag && leaf.line === origin.line;
+  const first = leaves.findIndex(matches);
+  if (first === -1) return null;
+  const left = first === 0 ? box.left : leaves[first].x;
+  const right = leaves[leaves.findLastIndex(matches) + 1]?.x ?? box.right;
+  if (right - left < MIN_WIDTH) return null;
+  return { left, right, top: box.top, bottom: box.bottom };
+}
+
+function contains(outer: PdfRect, inner: PdfRect) {
+  return (
+    outer.left <= inner.left &&
+    outer.right >= inner.right &&
+    outer.top <= inner.top &&
+    outer.bottom >= inner.bottom
+  );
+}
+
+function spotOf(synctex: Synctex, origin: Origin): PdfSpot | null {
+  const pages = [...synctex.pages.keys()].sort((a, b) => a - b);
+  for (const page of pages) {
+    const rects: PdfRect[] = [];
+    for (const box of synctex.pages.get(page) ?? []) {
+      if (box.vertical || area(box) <= 0) continue;
+      const rect = rectOf(box, origin);
+      if (rect && !rects.some((other) => contains(other, rect))) {
+        rects.splice(0, rects.length, ...rects.filter((other) => !contains(rect, other)), rect);
+      }
+    }
+    if (rects.length > 0) return { page, rects };
+  }
+  return null;
+}
+
+export function pdfSpotFor(synctex: Synctex, file: string, line: number): PdfSpot | null {
+  const tags = new Set([...synctex.files].filter(([, path]) => path === file).map(([tag]) => tag));
+  const lines = new Set<number>();
+  for (const boxes of synctex.pages.values()) {
+    for (const box of boxes) {
+      for (const origin of [box, ...box.leaves]) {
+        if (tags.has(origin.tag)) lines.add(origin.line);
+      }
+    }
+  }
+  const after = [...lines].filter((l) => l >= line).sort((a, b) => a - b);
+  const before = [...lines].filter((l) => l < line).sort((a, b) => b - a);
+  for (const candidate of [...after, ...before]) {
+    for (const tag of tags) {
+      const spot = spotOf(synctex, { tag, line: candidate });
+      if (spot) return spot;
+    }
+  }
+  return null;
 }
 
 export function sourceAt(

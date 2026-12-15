@@ -59,7 +59,7 @@ The output of the project's last successful compile, the one every member sees; 
 _Avoid_: output, preview, build
 
 **SyncTeX map**:
-A file LaTeX writes next to the PDF that links spots on its pages to the file lines that produced them; double-clicking the PDF opens that line.
+A file LaTeX writes next to the PDF that links spots on its pages to the file lines that produced them; double-clicking the PDF opens that line, and the editor's menu shows a line's spot in the PDF.
 
 ### Access and sharing
 
