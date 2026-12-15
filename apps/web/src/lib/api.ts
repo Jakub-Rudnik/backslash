@@ -112,6 +112,13 @@ export function pdfUrl(projectId: string, hash: string) {
   return `${API_BASE}${project(projectId)}/pdf/${hash}`;
 }
 
+export async function fetchSynctex(projectId: string, pdfHash: string): Promise<string | null> {
+  const res = await fetch(`${pdfUrl(projectId, pdfHash)}/synctex`);
+  if (res.status === 404) return null;
+  if (!res.ok || !res.body) throw new ApiError(res.status, await errorMessage(res));
+  return new Response(res.body.pipeThrough(new DecompressionStream("gzip"))).text();
+}
+
 export async function uploadBlob(projectId: string, data: Blob): Promise<UploadedBlob> {
   const res = await fetch(`${API_BASE}${project(projectId)}/blobs`, {
     method: "POST",

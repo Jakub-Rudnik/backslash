@@ -31,13 +31,16 @@ type LoadedPdf = {
 
 type Anchor = { page: number; offset: number };
 
+export type PdfPoint = { page: number; x: number; y: number };
+
 type PdfViewerProps = {
   url: string | null;
   zoom?: number;
   className?: string;
+  onDoubleClickPoint?: (point: PdfPoint) => void;
 };
 
-export function PdfViewer({ url, zoom = 1, className }: PdfViewerProps) {
+export function PdfViewer({ url, zoom = 1, className, onDoubleClickPoint }: PdfViewerProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const pageRefs = useRef<(HTMLDivElement | null)[]>([]);
   const anchor = useRef<Anchor | null>(null);
@@ -104,8 +107,9 @@ export function PdfViewer({ url, zoom = 1, className }: PdfViewerProps) {
             root={containerRef}
             pdf={loaded.pdf}
             pageNumber={i + 1}
+            size={size}
             width={pageWidth}
-            height={Math.floor((pageWidth * size.height) / size.width)}
+            onDoubleClickPoint={onDoubleClickPoint}
           />
         ))}
     </div>
@@ -148,11 +152,12 @@ type PdfPageProps = {
   root: RefObject<HTMLElement | null>;
   pdf: PDFDocumentProxy;
   pageNumber: number;
+  size: PageSize;
   width: number;
-  height: number;
+  onDoubleClickPoint?: (point: PdfPoint) => void;
 };
 
-function PdfPage({ ref, root, pdf, pageNumber, width, height }: PdfPageProps) {
+function PdfPage({ ref, root, pdf, pageNumber, size, width, onDoubleClickPoint }: PdfPageProps) {
   const canvasHolder = useRef<HTMLDivElement>(null);
   const nearViewport = useNearViewport(canvasHolder, root);
 
@@ -197,7 +202,19 @@ function PdfPage({ ref, root, pdf, pageNumber, width, height }: PdfPageProps) {
   }, [pdf, pageNumber, width, nearViewport]);
 
   return (
-    <div ref={ref} style={{ width, height }} className="mx-auto mb-4 bg-white shadow-md">
+    <div
+      ref={ref}
+      style={{ width, height: Math.floor((width * size.height) / size.width) }}
+      className="mx-auto mb-4 bg-white shadow-md select-none"
+      onDoubleClick={(e) => {
+        const rect = e.currentTarget.getBoundingClientRect();
+        onDoubleClickPoint?.({
+          page: pageNumber,
+          x: ((e.clientX - rect.left) * size.width) / rect.width,
+          y: ((e.clientY - rect.top) * size.height) / rect.height,
+        });
+      }}
+    >
       <div ref={canvasHolder} className="size-full" />
     </div>
   );
