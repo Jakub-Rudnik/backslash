@@ -46,21 +46,27 @@ export function PdfViewer({ url, zoom = 1, className }: PdfViewerProps) {
       restoreAnchor(containerRef.current, mountedPages(pageRefs), anchor.current);
     }
   };
-  const width = useStableLayout(containerRef, keepPlace);
+  const recordPlace = (container: HTMLElement) => {
+    if (container.clientHeight > 0) anchor.current = readAnchor(container, mountedPages(pageRefs));
+  };
+  const width = useStableLayout(containerRef, keepPlace, recordPlace);
   const pageWidth = Math.floor(width * zoom);
   const [loaded, setLoaded] = useState<LoadedPdf | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const shownTask = useRef<PDFDocumentLoadingTask | null>(null);
+
+  useLayoutEffect(() => {
+    shownTask.current = loaded?.task ?? null;
+  }, [loaded]);
 
   useEffect(() => {
     if (!url) return;
     let cancelled = false;
-    let adopted = false;
     const task = getDocument({ url });
     task.promise
       .then(async (pdf) => {
         const sizes = await pageSizes(pdf);
         if (cancelled) return;
-        adopted = true;
         setError(null);
         setLoaded({ task, pdf, sizes });
       })
@@ -69,7 +75,7 @@ export function PdfViewer({ url, zoom = 1, className }: PdfViewerProps) {
       });
     return () => {
       cancelled = true;
-      if (!adopted) void task.destroy();
+      if (shownTask.current !== task) void task.destroy();
     };
   }, [url]);
 
@@ -85,15 +91,7 @@ export function PdfViewer({ url, zoom = 1, className }: PdfViewerProps) {
   const sizes = loaded?.sizes ?? [];
 
   return (
-    <div
-      ref={containerRef}
-      className={className}
-      onScroll={(e) => {
-        const container = e.currentTarget;
-        if (container.clientHeight > 0)
-          anchor.current = readAnchor(container, mountedPages(pageRefs));
-      }}
-    >
+    <div ref={containerRef} className={className} onScroll={(e) => recordPlace(e.currentTarget)}>
       {error && <p className="p-4 text-sm text-destructive">{error}</p>}
       {loaded &&
         pageWidth > 0 &&
@@ -163,6 +161,7 @@ function PdfPage({ ref, root, pdf, pageNumber, width, height }: PdfPageProps) {
     if (!holder) return;
     if (!nearViewport) {
       holder.replaceChildren();
+      void pdf.getPage(pageNumber).then((page) => page.cleanup());
       return;
     }
 
@@ -210,10 +209,16 @@ function useNearViewport(ref: RefObject<HTMLElement | null>, root: RefObject<HTM
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
-    const observer = new IntersectionObserver(([entry]) => setNear(entry.isIntersecting), {
-      root: root.current,
-      rootMargin: RENDER_MARGIN,
-    });
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const entry = entries.at(-1);
+        if (entry) setNear(entry.isIntersecting);
+      },
+      {
+        root: root.current,
+        rootMargin: RENDER_MARGIN,
+      },
+    );
     observer.observe(el);
     return () => observer.disconnect();
   }, [ref, root]);
@@ -221,9 +226,14 @@ function useNearViewport(ref: RefObject<HTMLElement | null>, root: RefObject<HTM
   return near;
 }
 
-function useStableLayout(ref: RefObject<HTMLElement | null>, onShown: () => void) {
+function useStableLayout(
+  ref: RefObject<HTMLElement | null>,
+  onShown: () => void,
+  onMoved: (el: HTMLElement) => void,
+) {
   const [width, setWidth] = useState(0);
   const shown = useEffectEvent(onShown);
+  const moved = useEffectEvent(onMoved);
 
   useEffect(() => {
     const el = ref.current;
@@ -237,7 +247,10 @@ function useStableLayout(ref: RefObject<HTMLElement | null>, onShown: () => void
       }
       setWidth(Math.floor(entry.contentRect.width));
       if (top === null) shown();
-      else el.scrollTop += rect.top - top;
+      else if (rect.top !== top) {
+        el.scrollTop += rect.top - top;
+        moved(el);
+      }
       top = rect.top;
     });
     observer.observe(el);

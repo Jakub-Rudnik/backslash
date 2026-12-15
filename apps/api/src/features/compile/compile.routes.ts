@@ -50,34 +50,34 @@ export async function compileRoutes(
     return reply.code(202).send({ seq } satisfies CompileStarted);
   });
 
-  app.get("/projects/:id/pdf/:hash", async (req, reply) => {
-    const access = await requireProject(db, req, reply, "viewer");
-    if (!access) return reply;
-    const params = PdfParams.safeParse(req.params);
-    if (!params.success) return reply.code(400).send({ error: "Invalid hash" });
-    const { hash } = params.data;
-    const [project] = await db
-      .select({ pdfHash: projects.pdfHash })
-      .from(projects)
-      .where(eq(projects.id, access.projectId));
-    const path = blobPath(blobDir, hash);
-    const file = project?.pdfHash === hash ? await stat(path).catch(() => null) : null;
-    if (!file?.isFile()) return reply.code(404).send({ error: "PDF not found" });
-    const { size } = file;
-    const range = parseByteRange(req.headers.range, size);
-    reply
-      .type("application/pdf")
-      .header("Cache-Control", "private, max-age=31536000, immutable")
-      .header("Accept-Ranges", "bytes");
-    if (range === "unsatisfiable") {
-      return reply.code(416).header("Content-Range", `bytes */${size}`).send();
-    }
-    if (!range) return reply.header("Content-Length", size).send(createReadStream(path));
-    const { start, end } = range;
-    return reply
-      .code(206)
-      .header("Content-Range", `bytes ${start}-${end}/${size}`)
-      .header("Content-Length", end - start + 1)
-      .send(createReadStream(path, { start, end }));
+  app.route({
+    method: ["GET", "HEAD"],
+    url: "/projects/:id/pdf/:hash",
+    handler: async (req, reply) => {
+      const access = await requireProject(db, req, reply, "viewer");
+      if (!access) return reply;
+      const params = PdfParams.safeParse(req.params);
+      if (!params.success) return reply.code(400).send({ error: "Invalid hash" });
+      const { hash } = params.data;
+      const [project] = await db
+        .select({ pdfHash: projects.pdfHash })
+        .from(projects)
+        .where(eq(projects.id, access.projectId));
+      const path = blobPath(blobDir, hash);
+      const file = project?.pdfHash === hash ? await stat(path).catch(() => null) : null;
+      if (!file?.isFile()) return reply.code(404).send({ error: "PDF not found" });
+      const { size } = file;
+      const range = parseByteRange(req.headers.range, size);
+      reply.header("Accept-Ranges", "bytes");
+      if (range === "unsatisfiable") {
+        return reply.code(416).header("Content-Range", `bytes */${size}`).send();
+      }
+      reply.type("application/pdf").header("Cache-Control", "private, max-age=31536000, immutable");
+      const { start, end } = range ?? { start: 0, end: size - 1 };
+      if (range) reply.code(206).header("Content-Range", `bytes ${start}-${end}/${size}`);
+      reply.header("Content-Length", end - start + 1);
+      if (req.method === "HEAD") return reply.send();
+      return reply.send(createReadStream(path, range ?? undefined));
+    },
   });
 }

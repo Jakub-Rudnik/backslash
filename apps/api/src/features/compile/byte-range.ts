@@ -1,6 +1,6 @@
 export type ByteRange = { start: number; end: number };
 
-const SINGLE_RANGE = /^bytes=(\d*)-(\d*)$/;
+const SINGLE_RANGE = /^bytes=(\d*)-(\d*)$/i;
 
 export function parseByteRange(
   header: string | undefined,

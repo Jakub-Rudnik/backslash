@@ -70,7 +70,7 @@ export function BlobViewer({
     return (
       <div className={cn("flex flex-col", className)}>
         {info}
-        <PdfViewer url={url} className="min-h-0 flex-1 overflow-auto bg-muted p-4" />
+        <PdfViewer key={file.id} url={url} className="min-h-0 flex-1 overflow-auto bg-muted p-4" />
       </div>
     );
   } else {
