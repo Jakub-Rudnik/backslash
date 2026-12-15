@@ -3,12 +3,14 @@ import { BlobHash, type CompileStarted } from "@backslash/shared";
 import { eq } from "drizzle-orm";
 import type { FastifyInstance } from "fastify";
 import { createReadStream } from "node:fs";
+import { stat } from "node:fs/promises";
 import * as z from "zod";
 import { requireProject } from "../../lib/access.ts";
 import { rateLimit } from "../../lib/rate-limit.ts";
 import type { RateLimitStore } from "@backslash/db/auth";
 import type { CompileBackend } from "./compile.backend.ts";
-import { blobExists, blobPath } from "../blobs/blob.store.ts";
+import { blobPath } from "../blobs/blob.store.ts";
+import { parseByteRange } from "./byte-range.ts";
 import { compileScheduler } from "./compile.scheduler.ts";
 import { buildCompileRequest, nextCompileSeq, recordCompile, savePdf } from "./compile.service.ts";
 import type { BuildPublisher, SnapshotSource } from "./collab.client.ts";
@@ -58,12 +60,24 @@ export async function compileRoutes(
       .select({ pdfHash: projects.pdfHash })
       .from(projects)
       .where(eq(projects.id, access.projectId));
-    if (project?.pdfHash !== hash || !(await blobExists(blobDir, hash))) {
-      return reply.code(404).send({ error: "PDF not found" });
-    }
-    return reply
+    const path = blobPath(blobDir, hash);
+    const file = project?.pdfHash === hash ? await stat(path).catch(() => null) : null;
+    if (!file?.isFile()) return reply.code(404).send({ error: "PDF not found" });
+    const { size } = file;
+    const range = parseByteRange(req.headers.range, size);
+    reply
       .type("application/pdf")
       .header("Cache-Control", "private, max-age=31536000, immutable")
-      .send(createReadStream(blobPath(blobDir, hash)));
+      .header("Accept-Ranges", "bytes");
+    if (range === "unsatisfiable") {
+      return reply.code(416).header("Content-Range", `bytes */${size}`).send();
+    }
+    if (!range) return reply.header("Content-Length", size).send(createReadStream(path));
+    const { start, end } = range;
+    return reply
+      .code(206)
+      .header("Content-Range", `bytes ${start}-${end}/${size}`)
+      .header("Content-Length", end - start + 1)
+      .send(createReadStream(path, { start, end }));
   });
 }
