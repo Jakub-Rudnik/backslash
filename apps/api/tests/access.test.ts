@@ -32,7 +32,7 @@ const compile: CompileBackend = {
     jobs.set(jobId, { projectId, request });
     return { jobId, status: "success", log: "", errors: [] };
   },
-  pdfPath: () => join(import.meta.dirname, "access.test.ts"),
+  outputPath: () => join(import.meta.dirname, "access.test.ts"),
 };
 
 type User = { cookie: string; id: string };
@@ -226,6 +226,11 @@ describe("access matrix", () => {
       "viewer",
       () => ({ method: "GET", url: `/api/projects/${projectId}/pdf/${pdfHash}` }),
     ],
+    [
+      "GET synctex",
+      "viewer",
+      () => ({ method: "GET", url: `/api/projects/${projectId}/pdf/${pdfHash}/synctex` }),
+    ],
   ];
 
   for (const [name, min, opts] of endpoints) {
@@ -280,13 +285,15 @@ describe("cross-project isolation", () => {
     seedProject(docs.get(other)!, "x");
   });
 
-  test("a PDF of project A can't be read through project B", async () => {
+  test("a PDF and its SyncTeX map of project A can't be read through project B", async () => {
     const { pdfHash } = await compileProject(users.owner, projectId);
-    const res = await request(users.stranger, {
-      method: "GET",
-      url: `/api/projects/${other}/pdf/${pdfHash}`,
-    });
-    expect(res.statusCode).toBe(404);
+    for (const path of [`pdf/${pdfHash}`, `pdf/${pdfHash}/synctex`]) {
+      const res = await request(users.stranger, {
+        method: "GET",
+        url: `/api/projects/${other}/${path}`,
+      });
+      expect(res.statusCode).toBe(404);
+    }
   });
 
   test("compile input comes from the server's doc, not the request", async () => {

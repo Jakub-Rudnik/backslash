@@ -13,6 +13,7 @@ import {
   RenderingCancelledException,
   type PDFDocumentLoadingTask,
   type PDFDocumentProxy,
+  type PageViewport,
   type RenderTask,
 } from "pdfjs-dist";
 import workerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
@@ -21,9 +22,10 @@ GlobalWorkerOptions.workerSrc = workerUrl;
 
 const RENDER_MARGIN = "100% 0px";
 
-type PageSize = { width: number; height: number };
+type PageSize = { width: number; height: number; viewport: PageViewport; top: number };
 
 type LoadedPdf = {
+  url: string;
   task: PDFDocumentLoadingTask;
   pdf: PDFDocumentProxy;
   sizes: PageSize[];
@@ -31,13 +33,16 @@ type LoadedPdf = {
 
 type Anchor = { page: number; offset: number };
 
+export type PdfPoint = { page: number; x: number; y: number };
+
 type PdfViewerProps = {
   url: string | null;
   zoom?: number;
   className?: string;
+  onDoubleClickPoint?: (point: PdfPoint) => void;
 };
 
-export function PdfViewer({ url, zoom = 1, className }: PdfViewerProps) {
+export function PdfViewer({ url, zoom = 1, className, onDoubleClickPoint }: PdfViewerProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const pageRefs = useRef<(HTMLDivElement | null)[]>([]);
   const anchor = useRef<Anchor | null>(null);
@@ -68,7 +73,7 @@ export function PdfViewer({ url, zoom = 1, className }: PdfViewerProps) {
         const sizes = await pageSizes(pdf);
         if (cancelled) return;
         setError(null);
-        setLoaded({ task, pdf, sizes });
+        setLoaded({ url, task, pdf, sizes });
       })
       .catch((err: unknown) => {
         if (!cancelled) setError(err instanceof Error ? err.message : String(err));
@@ -104,8 +109,9 @@ export function PdfViewer({ url, zoom = 1, className }: PdfViewerProps) {
             root={containerRef}
             pdf={loaded.pdf}
             pageNumber={i + 1}
+            size={size}
             width={pageWidth}
-            height={Math.floor((pageWidth * size.height) / size.width)}
+            onDoubleClickPoint={loaded.url === url ? onDoubleClickPoint : undefined}
           />
         ))}
     </div>
@@ -121,8 +127,8 @@ async function pageSizes(pdf: PDFDocumentProxy) {
     Array.from({ length: pdf.numPages }, (_, i) => pdf.getPage(i + 1)),
   );
   return pages.map((page) => {
-    const { width, height } = page.getViewport({ scale: 1 });
-    return { width, height };
+    const viewport = page.getViewport({ scale: 1 });
+    return { width: viewport.width, height: viewport.height, viewport, top: page.view[3] };
   });
 }
 
@@ -148,11 +154,12 @@ type PdfPageProps = {
   root: RefObject<HTMLElement | null>;
   pdf: PDFDocumentProxy;
   pageNumber: number;
+  size: PageSize;
   width: number;
-  height: number;
+  onDoubleClickPoint?: (point: PdfPoint) => void;
 };
 
-function PdfPage({ ref, root, pdf, pageNumber, width, height }: PdfPageProps) {
+function PdfPage({ ref, root, pdf, pageNumber, size, width, onDoubleClickPoint }: PdfPageProps) {
   const canvasHolder = useRef<HTMLDivElement>(null);
   const nearViewport = useNearViewport(canvasHolder, root);
 
@@ -197,7 +204,19 @@ function PdfPage({ ref, root, pdf, pageNumber, width, height }: PdfPageProps) {
   }, [pdf, pageNumber, width, nearViewport]);
 
   return (
-    <div ref={ref} style={{ width, height }} className="mx-auto mb-4 bg-white shadow-md">
+    <div
+      ref={ref}
+      style={{ width, height: Math.floor((width * size.height) / size.width) }}
+      className="mx-auto mb-4 bg-white shadow-md select-none"
+      onDoubleClick={(e) => {
+        const rect = e.currentTarget.getBoundingClientRect();
+        const [x, y] = size.viewport.convertToPdfPoint(
+          ((e.clientX - rect.left) * size.width) / rect.width,
+          ((e.clientY - rect.top) * size.height) / rect.height,
+        );
+        onDoubleClickPoint?.({ page: pageNumber, x, y: size.top - y });
+      }}
+    >
       <div ref={canvasHolder} className="size-full" />
     </div>
   );

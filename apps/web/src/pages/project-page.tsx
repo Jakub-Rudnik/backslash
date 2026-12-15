@@ -15,7 +15,8 @@ import { BlobViewer } from "@/features/files/blob-viewer";
 import { FileDropZone } from "@/features/files/file-drop-zone";
 import type { FileTreeHandle } from "@/features/files/file-tree";
 import { LatexEditor, type Reveal } from "@/features/editor/latex-editor";
-import { PdfViewer } from "@/features/compile/pdf-viewer";
+import { PdfViewer, type PdfPoint } from "@/features/compile/pdf-viewer";
+import { useSourceLookup } from "@/features/compile/use-source-lookup";
 import { FullPageMessage } from "@/features/auth/require-auth";
 import { useAccount } from "@/features/auth/account";
 import { ShareDialog } from "@/features/sharing/share-dialog";
@@ -257,6 +258,13 @@ function ProjectEditor({
   const fileForError = (e: CompileError) =>
     e.file ? project.files.find((f) => f.path === e.file) : undefined;
 
+  const lookupSource = useSourceLookup(projectId, build.pdf);
+  async function openSourceAt(point: PdfPoint) {
+    const source = await lookupSource(point, (path) => project.files.some((f) => f.path === path));
+    const file = source && project.files.find((f) => f.path === source.file);
+    if (file && source) openAt(file.id, source.line);
+  }
+
   function openAt(id: string, line: number) {
     open(id);
     setReveal((prev) => ({ fileId: id, line, key: (prev?.key ?? 0) + 1 }));
@@ -492,6 +500,7 @@ function ProjectEditor({
       <PdfViewer
         url={pdf}
         zoom={ZOOM_STEPS[zoomStep]}
+        onDoubleClickPoint={(point) => void openSourceAt(point)}
         className={cn(
           "min-h-0 flex-1 overflow-auto bg-muted p-4 transition-opacity",
           build.latest?.status === "error" && "opacity-50",

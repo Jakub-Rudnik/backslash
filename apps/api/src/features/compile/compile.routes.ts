@@ -9,10 +9,15 @@ import { requireProject } from "../../lib/access.ts";
 import { rateLimit } from "../../lib/rate-limit.ts";
 import type { RateLimitStore } from "@backslash/db/auth";
 import type { CompileBackend } from "./compile.backend.ts";
-import { blobPath } from "../blobs/blob.store.ts";
+import { blobExists, blobPath } from "../blobs/blob.store.ts";
 import { parseByteRange } from "./byte-range.ts";
 import { compileScheduler } from "./compile.scheduler.ts";
-import { buildCompileRequest, nextCompileSeq, recordCompile, savePdf } from "./compile.service.ts";
+import {
+  buildCompileRequest,
+  nextCompileSeq,
+  recordCompile,
+  saveBuild,
+} from "./compile.service.ts";
 import type { BuildPublisher, SnapshotSource } from "./collab.client.ts";
 
 export type CompileRoutesOptions = {
@@ -34,7 +39,11 @@ export async function compileRoutes(
     nextSeq: (projectId) => nextCompileSeq(db, projectId),
     prepare: (projectId) => buildCompileRequest(db, snapshots, blobDir, projectId),
     backend,
-    savePdf: (projectId, jobId) => savePdf(db, blobDir, projectId, backend.pdfPath(jobId)),
+    saveBuild: (projectId, jobId) =>
+      saveBuild(db, blobDir, projectId, {
+        pdf: backend.outputPath(jobId, "output.pdf"),
+        synctex: backend.outputPath(jobId, "output.synctex.gz"),
+      }),
     publish,
     record: (compile) => recordCompile(db, compile),
     log: app.log,
@@ -50,6 +59,14 @@ export async function compileRoutes(
     return reply.code(202).send({ seq } satisfies CompileStarted);
   });
 
+  async function currentBuild(projectId: string, pdfHash: string) {
+    const [project] = await db
+      .select({ pdfHash: projects.pdfHash, synctexHash: projects.synctexHash })
+      .from(projects)
+      .where(eq(projects.id, projectId));
+    return project?.pdfHash === pdfHash ? project : null;
+  }
+
   app.route({
     method: ["GET", "HEAD"],
     url: "/projects/:id/pdf/:hash",
@@ -59,12 +76,9 @@ export async function compileRoutes(
       const params = PdfParams.safeParse(req.params);
       if (!params.success) return reply.code(400).send({ error: "Invalid hash" });
       const { hash } = params.data;
-      const [project] = await db
-        .select({ pdfHash: projects.pdfHash })
-        .from(projects)
-        .where(eq(projects.id, access.projectId));
       const path = blobPath(blobDir, hash);
-      const file = project?.pdfHash === hash ? await stat(path).catch(() => null) : null;
+      const build = await currentBuild(access.projectId, hash);
+      const file = build ? await stat(path).catch(() => null) : null;
       if (!file?.isFile()) return reply.code(404).send({ error: "PDF not found" });
       const { size } = file;
       const range = parseByteRange(req.headers.range, size);
@@ -79,5 +93,20 @@ export async function compileRoutes(
       if (req.method === "HEAD") return reply.send();
       return reply.send(createReadStream(path, range ?? undefined));
     },
+  });
+
+  app.get("/projects/:id/pdf/:hash/synctex", async (req, reply) => {
+    const access = await requireProject(db, req, reply, "viewer");
+    if (!access) return reply;
+    const params = PdfParams.safeParse(req.params);
+    if (!params.success) return reply.code(400).send({ error: "Invalid hash" });
+    const synctexHash = (await currentBuild(access.projectId, params.data.hash))?.synctexHash;
+    if (!synctexHash || !(await blobExists(blobDir, synctexHash))) {
+      return reply.code(404).send({ error: "SyncTeX not found" });
+    }
+    const etag = `"${synctexHash}"`;
+    reply.header("Cache-Control", "private, no-cache").header("ETag", etag);
+    if (req.headers["if-none-match"] === etag) return reply.code(304).send();
+    return reply.type("application/gzip").send(createReadStream(blobPath(blobDir, synctexHash)));
   });
 }

@@ -32,9 +32,9 @@ function setup() {
                 : resolve({ jobId: `job-${runs.length}`, status: "success", log: "", errors: [] }),
           });
         }),
-      pdfPath: () => "",
+      outputPath: () => "",
     },
-    savePdf: async (_projectId, jobId) => `pdf-of-${jobId}`,
+    saveBuild: async (_projectId, jobId) => `pdf-of-${jobId}`,
     publish: async (_projectId, build) => void published.push(build),
     record: async (compile) => void records.push(compile),
     log,

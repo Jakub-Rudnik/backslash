@@ -9,7 +9,7 @@ export type CompileResponse = CompileResult & { jobId: string };
 
 export type CompileBackend = {
   run(projectId: string, request: CompileRequest): Promise<CompileResponse>;
-  pdfPath(jobId: string): string;
+  outputPath(jobId: string, file: string): string;
 };
 
 const WAIT_MS = 60_000;
@@ -33,6 +33,6 @@ export function queueBackend(
         throw err;
       }
     },
-    pdfPath: (jobId) => join(compileDir, jobId, "output.pdf"),
+    outputPath: (jobId, file) => join(compileDir, jobId, file),
   };
 }

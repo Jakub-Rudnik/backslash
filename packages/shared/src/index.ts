@@ -2,6 +2,7 @@ import * as z from "zod";
 import { FilePath, findPathConflict, isTexFile } from "./paths.ts";
 
 const COMPILE_QUEUE = "compile";
+const COMPILE_WORKDIR = "/work";
 const MAX_FILE_SIZE = 1_000_000;
 const MAX_PROJECT_SIZE = 5_000_000;
 const MAX_FILES = 200;
@@ -91,6 +92,7 @@ export {
   BlobFile,
   BlobHash,
   COMPILE_QUEUE,
+  COMPILE_WORKDIR,
   CompileError,
   CompileRequest,
   CompileResult,
