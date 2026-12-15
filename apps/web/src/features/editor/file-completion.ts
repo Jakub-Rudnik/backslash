@@ -1,4 +1,13 @@
-import type { Completion, CompletionContext, CompletionResult } from "@codemirror/autocomplete";
+import {
+  completionStatus,
+  startCompletion,
+  type Completion,
+  type CompletionContext,
+  type CompletionResult,
+} from "@codemirror/autocomplete";
+import { Transaction, type EditorState } from "@codemirror/state";
+import { EditorView } from "@codemirror/view";
+import { ySyncAnnotation } from "y-codemirror.next";
 
 type PathArgument = {
   extensions: readonly string[] | null;
@@ -77,13 +86,31 @@ export function pathOptions(argument: PathArgument, paths: readonly string[], cu
   return options;
 }
 
+function pathContextAt(state: EditorState, pos: number) {
+  const line = state.doc.lineAt(pos);
+  const start = Math.min(line.from, Math.max(0, pos - LOOKBEHIND));
+  return findPathContext(state.sliceDoc(start, pos), state.sliceDoc(pos, line.to), pos);
+}
+
+function isTemplateInsert(tr: Transaction) {
+  return (
+    tr.docChanged &&
+    tr.annotation(Transaction.userEvent) === undefined &&
+    tr.annotation(ySyncAnnotation) === undefined
+  );
+}
+
+export const openInInsertedPathArgument = EditorView.updateListener.of((update) => {
+  if (!update.transactions.some(isTemplateInsert)) return;
+  if (completionStatus(update.state) !== null) return;
+  const { main } = update.state.selection;
+  if (!main.empty || pathContextAt(update.state, main.head)?.from !== main.head) return;
+  queueMicrotask(() => startCompletion(update.view));
+});
+
 export function fileCompletionSource(getPaths: () => readonly string[], getCurrent: () => string) {
   return (context: CompletionContext): CompletionResult | null => {
-    const line = context.state.doc.lineAt(context.pos);
-    const start = Math.min(line.from, Math.max(0, context.pos - LOOKBEHIND));
-    const before = context.state.sliceDoc(start, context.pos);
-    const after = context.state.sliceDoc(context.pos, line.to);
-    const found = findPathContext(before, after, context.pos);
+    const found = pathContextAt(context.state, context.pos);
     if (!found) return null;
     const options = pathOptions(found.argument, getPaths(), getCurrent());
     if (options.length === 0) return null;

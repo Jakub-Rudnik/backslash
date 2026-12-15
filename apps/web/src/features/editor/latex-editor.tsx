@@ -34,7 +34,7 @@ import {
 import { latex, latexLanguage } from "codemirror-lang-latex";
 import { yCollab, yUndoManagerKeymap } from "y-codemirror.next";
 import * as Y from "yjs";
-import { fileCompletionSource } from "./file-completion";
+import { fileCompletionSource, openInInsertedPathArgument } from "./file-completion";
 import { insertNewline } from "./newline";
 import type { HocuspocusProvider } from "@hocuspocus/provider";
 
@@ -165,7 +165,11 @@ function languageFor(files: FileList) {
     () => files.paths,
     () => files.current,
   );
-  return [latex({ enableAutocomplete: false }), latexLanguage.data.of({ autocomplete: source })];
+  return [
+    latex({ enableAutocomplete: false }),
+    latexLanguage.data.of({ autocomplete: source }),
+    openInInsertedPathArgument,
+  ];
 }
 
 export function LatexEditor({
