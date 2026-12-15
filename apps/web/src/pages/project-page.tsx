@@ -258,9 +258,9 @@ function ProjectEditor({
   const fileForError = (e: CompileError) =>
     e.file ? project.files.find((f) => f.path === e.file) : undefined;
 
-  const lookupSource = useSourceLookup(projectId, build.pdf?.pdfHash ?? null);
+  const lookupSource = useSourceLookup(projectId, build.pdf);
   async function openSourceAt(point: PdfPoint) {
-    const source = await lookupSource(point);
+    const source = await lookupSource(point, (path) => project.files.some((f) => f.path === path));
     const file = source && project.files.find((f) => f.path === source.file);
     if (file && source) openAt(file.id, source.line);
   }

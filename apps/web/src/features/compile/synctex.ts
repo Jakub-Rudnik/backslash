@@ -26,11 +26,16 @@ const HEADER = /^(Input|Unit|Magnification):(?:(\d+):)?(.*)$/;
 function projectPath(path: string) {
   const prefix = `${COMPILE_WORKDIR}/`;
   if (!path.startsWith(prefix)) return null;
-  return path
-    .slice(prefix.length)
-    .split("/")
-    .filter((part) => part !== "." && part !== "")
-    .join("/");
+  const parts: string[] = [];
+  for (const part of path.slice(prefix.length).split("/")) {
+    if (part === "..") {
+      if (parts.length === 0) return null;
+      parts.pop();
+    } else if (part !== "." && part !== "") {
+      parts.push(part);
+    }
+  }
+  return parts.join("/");
 }
 
 export function parseSynctex(text: string): Synctex {
@@ -103,8 +108,12 @@ function area(box: Box) {
 
 function originIn(box: Box, x: number, known: (tag: number) => boolean): Origin | null {
   let best: Leaf | null = null;
+  let lineStart = true;
   for (const leaf of box.leaves) {
-    if (!known(leaf.tag) || (leaf.tag === box.tag && leaf.line === box.line)) continue;
+    const repeatsBox = leaf.tag === box.tag && leaf.line === box.line;
+    if (lineStart && repeatsBox) continue;
+    lineStart = false;
+    if (!known(leaf.tag)) continue;
     const better = best === null || (leaf.x <= x ? best.x > x || leaf.x > best.x : leaf.x < best.x);
     if (better) best = leaf;
   }
@@ -117,6 +126,7 @@ export function sourceAt(
   page: number,
   x: number,
   y: number,
+  isProjectFile: (path: string) => boolean,
 ): SourceLocation | null {
   const boxes = (synctex.pages.get(page) ?? []).map((box) => ({
     box,
@@ -131,7 +141,10 @@ export function sourceAt(
     ...boxes.filter((c) => c.box.vertical && c.distance === 0).sort(byArea),
   ];
 
-  const known = (tag: number) => synctex.files.has(tag);
+  const known = (tag: number) => {
+    const path = synctex.files.get(tag);
+    return path !== undefined && isProjectFile(path);
+  };
   for (const { box } of candidates) {
     const origin = originIn(box, x, known);
     const file = origin && synctex.files.get(origin.tag);

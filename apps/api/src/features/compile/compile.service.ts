@@ -14,6 +14,7 @@ import type { CompileRecord } from "./compile.scheduler.ts";
 export class CompileInputError extends Error {}
 
 const MAX_PDF_SIZE = 100 * MB;
+const MAX_SYNCTEX_SIZE = 20 * MB;
 
 export async function buildCompileRequest(
   db: Db,
@@ -61,9 +62,9 @@ export async function buildCompileRequest(
 export type BuildFiles = { pdf: string; synctex: string };
 
 async function storeSynctex(blobDir: string, path: string) {
-  if (!(await stat(path).catch(() => null))) return null;
+  if (!(await stat(path).catch(() => null))?.isFile()) return null;
   try {
-    return (await storeBlob(blobDir, createReadStream(path), MAX_PDF_SIZE)).hash;
+    return (await storeBlob(blobDir, createReadStream(path), MAX_SYNCTEX_SIZE)).hash;
   } catch (err) {
     if (err instanceof BlobTooLargeError) return null;
     throw err;

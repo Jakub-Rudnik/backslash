@@ -112,11 +112,25 @@ export function pdfUrl(projectId: string, hash: string) {
   return `${API_BASE}${project(projectId)}/pdf/${hash}`;
 }
 
+const MAX_SYNCTEX_LENGTH = 64 * 1024 * 1024;
+
 export async function fetchSynctex(projectId: string, pdfHash: string): Promise<string | null> {
   const res = await fetch(`${pdfUrl(projectId, pdfHash)}/synctex`);
   if (res.status === 404) return null;
   if (!res.ok || !res.body) throw new ApiError(res.status, await errorMessage(res));
-  return new Response(res.body.pipeThrough(new DecompressionStream("gzip"))).text();
+  const reader = res.body
+    .pipeThrough(new DecompressionStream("gzip"))
+    .pipeThrough(new TextDecoderStream())
+    .getReader();
+  let text = "";
+  for (let chunk = await reader.read(); !chunk.done; chunk = await reader.read()) {
+    text += chunk.value;
+    if (text.length > MAX_SYNCTEX_LENGTH) {
+      await reader.cancel();
+      return null;
+    }
+  }
+  return text;
 }
 
 export async function uploadBlob(projectId: string, data: Blob): Promise<UploadedBlob> {

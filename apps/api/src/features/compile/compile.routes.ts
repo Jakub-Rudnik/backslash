@@ -104,9 +104,9 @@ export async function compileRoutes(
     if (!synctexHash || !(await blobExists(blobDir, synctexHash))) {
       return reply.code(404).send({ error: "SyncTeX not found" });
     }
-    return reply
-      .type("application/gzip")
-      .header("Cache-Control", "private, max-age=31536000, immutable")
-      .send(createReadStream(blobPath(blobDir, synctexHash)));
+    const etag = `"${synctexHash}"`;
+    reply.header("Cache-Control", "private, no-cache").header("ETag", etag);
+    if (req.headers["if-none-match"] === etag) return reply.code(304).send();
+    return reply.type("application/gzip").send(createReadStream(blobPath(blobDir, synctexHash)));
   });
 }

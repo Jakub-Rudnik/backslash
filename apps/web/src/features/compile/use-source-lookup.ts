@@ -1,3 +1,4 @@
+import type { SharedBuild } from "@backslash/shared";
 import { useRef } from "react";
 import type { PdfPoint } from "@/features/compile/pdf-viewer";
 import {
@@ -8,16 +9,16 @@ import {
 } from "@/features/compile/synctex";
 import { fetchSynctex } from "@/lib/api";
 
-type Loaded = { pdfHash: string; synctex: Promise<Synctex | null> };
+type Loaded = { key: string; synctex: Promise<Synctex | null> };
 
-export function useSourceLookup(projectId: string, pdfHash: string | null) {
+export function useSourceLookup(projectId: string, pdf: SharedBuild | null) {
   const loaded = useRef<Loaded | null>(null);
 
-  function load(hash: string) {
-    if (loaded.current?.pdfHash === hash) return loaded.current.synctex;
+  function load(pdfHash: string, key: string) {
+    if (loaded.current?.key === key) return loaded.current.synctex;
     const entry: Loaded = {
-      pdfHash: hash,
-      synctex: fetchSynctex(projectId, hash).then(
+      key,
+      synctex: fetchSynctex(projectId, pdfHash).then(
         (text) => (text === null ? null : parseSynctex(text)),
         () => {
           if (loaded.current === entry) loaded.current = null;
@@ -29,9 +30,12 @@ export function useSourceLookup(projectId: string, pdfHash: string | null) {
     return entry.synctex;
   }
 
-  return async ({ page, x, y }: PdfPoint): Promise<SourceLocation | null> => {
-    if (!pdfHash) return null;
-    const synctex = await load(pdfHash);
-    return synctex && sourceAt(synctex, page, x, y);
+  return async (
+    { page, x, y }: PdfPoint,
+    isProjectFile: (path: string) => boolean,
+  ): Promise<SourceLocation | null> => {
+    if (!pdf?.pdfHash) return null;
+    const synctex = await load(pdf.pdfHash, `${projectId}/${pdf.pdfHash}/${pdf.seq}`);
+    return synctex && sourceAt(synctex, page, x, y, isProjectFile);
   };
 }

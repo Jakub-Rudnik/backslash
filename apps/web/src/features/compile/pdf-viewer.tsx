@@ -13,6 +13,7 @@ import {
   RenderingCancelledException,
   type PDFDocumentLoadingTask,
   type PDFDocumentProxy,
+  type PageViewport,
   type RenderTask,
 } from "pdfjs-dist";
 import workerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
@@ -21,9 +22,10 @@ GlobalWorkerOptions.workerSrc = workerUrl;
 
 const RENDER_MARGIN = "100% 0px";
 
-type PageSize = { width: number; height: number };
+type PageSize = { width: number; height: number; viewport: PageViewport; top: number };
 
 type LoadedPdf = {
+  url: string;
   task: PDFDocumentLoadingTask;
   pdf: PDFDocumentProxy;
   sizes: PageSize[];
@@ -71,7 +73,7 @@ export function PdfViewer({ url, zoom = 1, className, onDoubleClickPoint }: PdfV
         const sizes = await pageSizes(pdf);
         if (cancelled) return;
         setError(null);
-        setLoaded({ task, pdf, sizes });
+        setLoaded({ url, task, pdf, sizes });
       })
       .catch((err: unknown) => {
         if (!cancelled) setError(err instanceof Error ? err.message : String(err));
@@ -109,7 +111,7 @@ export function PdfViewer({ url, zoom = 1, className, onDoubleClickPoint }: PdfV
             pageNumber={i + 1}
             size={size}
             width={pageWidth}
-            onDoubleClickPoint={onDoubleClickPoint}
+            onDoubleClickPoint={loaded.url === url ? onDoubleClickPoint : undefined}
           />
         ))}
     </div>
@@ -125,8 +127,8 @@ async function pageSizes(pdf: PDFDocumentProxy) {
     Array.from({ length: pdf.numPages }, (_, i) => pdf.getPage(i + 1)),
   );
   return pages.map((page) => {
-    const { width, height } = page.getViewport({ scale: 1 });
-    return { width, height };
+    const viewport = page.getViewport({ scale: 1 });
+    return { width: viewport.width, height: viewport.height, viewport, top: page.view[3] };
   });
 }
 
@@ -208,11 +210,11 @@ function PdfPage({ ref, root, pdf, pageNumber, size, width, onDoubleClickPoint }
       className="mx-auto mb-4 bg-white shadow-md select-none"
       onDoubleClick={(e) => {
         const rect = e.currentTarget.getBoundingClientRect();
-        onDoubleClickPoint?.({
-          page: pageNumber,
-          x: ((e.clientX - rect.left) * size.width) / rect.width,
-          y: ((e.clientY - rect.top) * size.height) / rect.height,
-        });
+        const [x, y] = size.viewport.convertToPdfPoint(
+          ((e.clientX - rect.left) * size.width) / rect.width,
+          ((e.clientY - rect.top) * size.height) / rect.height,
+        );
+        onDoubleClickPoint?.({ page: pageNumber, x, y: size.top - y });
       }}
     >
       <div ref={canvasHolder} className="size-full" />
