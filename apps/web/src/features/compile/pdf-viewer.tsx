@@ -1,4 +1,12 @@
-import { useEffect, useRef, useState, type RefObject } from "react";
+import {
+  useEffect,
+  useEffectEvent,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type Ref,
+  type RefObject,
+} from "react";
 import {
   GlobalWorkerOptions,
   getDocument,
@@ -11,6 +19,18 @@ import workerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 
 GlobalWorkerOptions.workerSrc = workerUrl;
 
+const RENDER_MARGIN = "100% 0px";
+
+type PageSize = { width: number; height: number };
+
+type LoadedPdf = {
+  task: PDFDocumentLoadingTask;
+  pdf: PDFDocumentProxy;
+  sizes: PageSize[];
+};
+
+type Anchor = { page: number; offset: number };
+
 type PdfViewerProps = {
   url: string | null;
   zoom?: number;
@@ -19,32 +39,37 @@ type PdfViewerProps = {
 
 export function PdfViewer({ url, zoom = 1, className }: PdfViewerProps) {
   const containerRef = useRef<HTMLDivElement>(null);
-  const width = useElementWidth(containerRef);
-  const [loaded, setLoaded] = useState<{
-    task: PDFDocumentLoadingTask;
-    pdf: PDFDocumentProxy;
-  } | null>(null);
+  const pageRefs = useRef<(HTMLDivElement | null)[]>([]);
+  const anchor = useRef<Anchor | null>(null);
+  const keepPlace = () => {
+    if (containerRef.current && anchor.current) {
+      restoreAnchor(containerRef.current, mountedPages(pageRefs), anchor.current);
+    }
+  };
+  const width = useStableLayout(containerRef, keepPlace);
+  const pageWidth = Math.floor(width * zoom);
+  const [loaded, setLoaded] = useState<LoadedPdf | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!url) return;
     let cancelled = false;
+    let adopted = false;
     const task = getDocument({ url });
-    task.promise.then(
-      (pdf) => {
-        if (cancelled) {
-          void task.destroy();
-          return;
-        }
+    task.promise
+      .then(async (pdf) => {
+        const sizes = await pageSizes(pdf);
+        if (cancelled) return;
+        adopted = true;
         setError(null);
-        setLoaded({ task, pdf });
-      },
-      (err: unknown) => {
+        setLoaded({ task, pdf, sizes });
+      })
+      .catch((err: unknown) => {
         if (!cancelled) setError(err instanceof Error ? err.message : String(err));
-      },
-    );
+      });
     return () => {
       cancelled = true;
+      if (!adopted) void task.destroy();
     };
   }, [url]);
 
@@ -54,73 +79,166 @@ export function PdfViewer({ url, zoom = 1, className }: PdfViewerProps) {
     };
   }, [loaded]);
 
-  const pdf = loaded?.pdf;
+  const keepPlaceOnLayout = useEffectEvent(keepPlace);
+  useLayoutEffect(() => keepPlaceOnLayout(), [loaded, pageWidth]);
+
+  const sizes = loaded?.sizes ?? [];
 
   return (
-    <div ref={containerRef} className={className}>
+    <div
+      ref={containerRef}
+      className={className}
+      onScroll={(e) => {
+        const container = e.currentTarget;
+        if (container.clientHeight > 0)
+          anchor.current = readAnchor(container, mountedPages(pageRefs));
+      }}
+    >
       {error && <p className="p-4 text-sm text-destructive">{error}</p>}
-      {pdf &&
-        width > 0 &&
-        Array.from({ length: pdf.numPages }, (_, i) => (
-          <PdfPage key={i + 1} pdf={pdf} pageNumber={i + 1} width={Math.floor(width * zoom)} />
+      {loaded &&
+        pageWidth > 0 &&
+        sizes.map((size, i) => (
+          <PdfPage
+            key={i}
+            ref={(el) => {
+              pageRefs.current[i] = el;
+            }}
+            root={containerRef}
+            pdf={loaded.pdf}
+            pageNumber={i + 1}
+            width={pageWidth}
+            height={Math.floor((pageWidth * size.height) / size.width)}
+          />
         ))}
     </div>
   );
 }
 
+function mountedPages(refs: RefObject<(HTMLDivElement | null)[]>) {
+  return refs.current.filter((el) => el !== null);
+}
+
+async function pageSizes(pdf: PDFDocumentProxy) {
+  const pages = await Promise.all(
+    Array.from({ length: pdf.numPages }, (_, i) => pdf.getPage(i + 1)),
+  );
+  return pages.map((page) => {
+    const { width, height } = page.getViewport({ scale: 1 });
+    return { width, height };
+  });
+}
+
+function readAnchor(container: HTMLElement, pages: HTMLElement[]): Anchor | null {
+  const top = container.getBoundingClientRect().top;
+  for (const [page, el] of pages.entries()) {
+    const rect = el.getBoundingClientRect();
+    if (rect.bottom > top) return { page, offset: (top - rect.top) / rect.height };
+  }
+  return null;
+}
+
+function restoreAnchor(container: HTMLElement, pages: HTMLElement[], anchor: Anchor) {
+  const el = pages[Math.min(anchor.page, pages.length - 1)];
+  if (!el) return;
+  const rect = el.getBoundingClientRect();
+  const top = container.getBoundingClientRect().top;
+  container.scrollTop += rect.top - top + anchor.offset * rect.height;
+}
+
 type PdfPageProps = {
+  ref: Ref<HTMLDivElement>;
+  root: RefObject<HTMLElement | null>;
   pdf: PDFDocumentProxy;
   pageNumber: number;
   width: number;
+  height: number;
 };
 
-function PdfPage({ pdf, pageNumber, width }: PdfPageProps) {
-  const canvasRef = useRef<HTMLCanvasElement>(null);
+function PdfPage({ ref, root, pdf, pageNumber, width, height }: PdfPageProps) {
+  const canvasHolder = useRef<HTMLDivElement>(null);
+  const nearViewport = useNearViewport(canvasHolder, root);
 
   useEffect(() => {
+    const holder = canvasHolder.current;
+    if (!holder) return;
+    if (!nearViewport) {
+      holder.replaceChildren();
+      return;
+    }
+
     let cancelled = false;
     let task: RenderTask | null = null;
 
-    void pdf.getPage(pageNumber).then((page) => {
-      const canvas = canvasRef.current;
-      if (cancelled || !canvas) return;
-
-      const scale = width / page.getViewport({ scale: 1 }).width;
-      const viewport = page.getViewport({ scale });
+    async function render(holder: HTMLDivElement) {
+      const page = await pdf.getPage(pageNumber);
+      if (cancelled) return;
+      const viewport = page.getViewport({ scale: width / page.getViewport({ scale: 1 }).width });
       const ratio = window.devicePixelRatio || 1;
-
+      const canvas = document.createElement("canvas");
       canvas.width = Math.floor(viewport.width * ratio);
       canvas.height = Math.floor(viewport.height * ratio);
-      canvas.style.width = `${Math.floor(viewport.width)}px`;
-      canvas.style.height = `${Math.floor(viewport.height)}px`;
-
+      canvas.className = "block size-full";
       task = page.render({
         canvas,
         viewport,
         transform: ratio !== 1 ? [ratio, 0, 0, ratio, 0, 0] : undefined,
       });
-      task.promise.catch((err: unknown) => {
-        if (!(err instanceof RenderingCancelledException)) console.error(err);
-      });
+      await task.promise;
+      if (!cancelled) holder.replaceChildren(canvas);
+    }
+
+    render(holder).catch((err: unknown) => {
+      if (!cancelled && !(err instanceof RenderingCancelledException)) console.error(err);
     });
 
     return () => {
       cancelled = true;
       task?.cancel();
     };
-  }, [pdf, pageNumber, width]);
+  }, [pdf, pageNumber, width, nearViewport]);
 
-  return <canvas ref={canvasRef} className="mx-auto mb-4 block shadow-md" />;
+  return (
+    <div ref={ref} style={{ width, height }} className="mx-auto mb-4 bg-white shadow-md">
+      <div ref={canvasHolder} className="size-full" />
+    </div>
+  );
 }
 
-function useElementWidth(ref: RefObject<HTMLElement | null>) {
-  const [width, setWidth] = useState(0);
+function useNearViewport(ref: RefObject<HTMLElement | null>, root: RefObject<HTMLElement | null>) {
+  const [near, setNear] = useState(false);
 
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
+    const observer = new IntersectionObserver(([entry]) => setNear(entry.isIntersecting), {
+      root: root.current,
+      rootMargin: RENDER_MARGIN,
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [ref, root]);
+
+  return near;
+}
+
+function useStableLayout(ref: RefObject<HTMLElement | null>, onShown: () => void) {
+  const [width, setWidth] = useState(0);
+  const shown = useEffectEvent(onShown);
+
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    let top: number | null = null;
     const observer = new ResizeObserver(([entry]) => {
+      const rect = el.getBoundingClientRect();
+      if (rect.width === 0 || rect.height === 0) {
+        top = null;
+        return;
+      }
       setWidth(Math.floor(entry.contentRect.width));
+      if (top === null) shown();
+      else el.scrollTop += rect.top - top;
+      top = rect.top;
     });
     observer.observe(el);
     return () => observer.disconnect();
