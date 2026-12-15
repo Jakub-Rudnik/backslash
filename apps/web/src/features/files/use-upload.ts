@@ -1,30 +1,29 @@
-import {
-  extension,
-  FilePath,
-  findPathConflict,
-  isTextPath,
-  MAX_BLOB_SIZE,
-  MAX_FILE_SIZE,
-  MAX_FILES,
-  sanitizePath,
-} from "@backslash/shared";
+import { isTextPath, MAX_BLOB_SIZE, MAX_FILE_SIZE } from "@backslash/shared";
 import type { FileContent } from "@backslash/shared/doc";
 import { useRef, useState } from "react";
 import type { ProjectFiles } from "@/features/files/use-project-files";
-import { uploadBlob } from "@/lib/api";
+import { fetchBlob, uploadBlob } from "@/lib/api";
+import { readFileDrag } from "@/features/files/file-drag";
 import { formatSize } from "@/features/files/mime";
 import {
   fromDataTransfer,
-  fromZip,
-  isIgnored,
+  message,
+  prepare,
+  type CopiedFile,
   type RawUpload,
 } from "@/features/files/upload-sources";
 
-type Item = { path: string; data: Blob };
-
 const PARALLEL = 4;
 
-async function toContent(projectId: string, { path, data }: Item): Promise<FileContent> {
+async function copyContent(projectId: string, copy: CopiedFile): Promise<FileContent> {
+  if ("text" in copy) return { text: copy.text };
+  if (copy.projectId === projectId) return { hash: copy.hash, size: copy.size };
+  return uploadBlob(projectId, await fetchBlob(copy.projectId, copy.hash));
+}
+
+async function toContent(projectId: string, item: RawUpload): Promise<FileContent> {
+  if ("copy" in item) return copyContent(projectId, item.copy);
+  const { path, data } = item;
   if (isTextPath(path) && data.size <= MAX_FILE_SIZE) {
     try {
       const text = new TextDecoder("utf-8", { fatal: true }).decode(await data.arrayBuffer());
@@ -45,62 +44,12 @@ async function mapLimit<T>(items: T[], limit: number, fn: (item: T) => Promise<v
   await Promise.all(workers);
 }
 
-const message = (err: unknown) => (err instanceof Error ? err.message : String(err));
-
-async function prepare(
-  raw: RawUpload[],
-  dir: string,
-  existing: Set<string>,
-  folders: string[],
-  failed: string[],
-) {
-  const expanded: RawUpload[] = [];
-  for (const r of raw) {
-    if (extension(r.path) !== "zip") {
-      expanded.push(r);
-      continue;
-    }
-    try {
-      expanded.push(...(await fromZip(r.data)));
-    } catch (err) {
-      failed.push(`${r.path}: ${message(err)}`);
-    }
-  }
-
-  const byPath = new Map<string, Item>();
-  for (const r of expanded.filter((r) => !isIgnored(r.path))) {
-    const path = sanitizePath(dir ? `${dir}/${r.path}` : r.path);
-    byPath.set(path, { path, data: r.data });
-  }
-
-  const taken = [...existing];
-  const items: Item[] = [];
-  for (const item of byPath.values()) {
-    if (!existing.has(item.path)) {
-      const error = !FilePath.safeParse(item.path).success
-        ? "invalid name"
-        : findPathConflict([...taken, item.path], folders)
-          ? "a file or folder with this name exists"
-          : taken.length >= MAX_FILES
-            ? `a project can have at most ${MAX_FILES} files`
-            : null;
-      if (error) {
-        failed.push(`${item.path}: ${error}`);
-        continue;
-      }
-      taken.push(item.path);
-    }
-    items.push(item);
-  }
-  return items;
-}
-
 export function useUpload(
   projectId: string,
   project: ProjectFiles,
   onUploaded?: (fileId: string) => void,
 ) {
-  const [pending, setPending] = useState<{ items: Item[]; replacing: string[] } | null>(null);
+  const [pending, setPending] = useState<{ items: RawUpload[]; replacing: string[] } | null>(null);
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
   const [errors, setErrors] = useState<string[]>([]);
   const busy = useRef(false);
@@ -114,7 +63,7 @@ export function useUpload(
     setIsBusy(value);
   }
 
-  async function commit(items: Item[]) {
+  async function commit(items: RawUpload[]) {
     setPending(null);
     setProgress({ done: 0, total: items.length });
     const failed: string[] = [];
@@ -167,7 +116,8 @@ export function useUpload(
   return {
     start,
     drop: (dt: DataTransfer, dir: string) => {
-      fromDataTransfer(dt)
+      const read = async () => readFileDrag(dt) ?? fromDataTransfer(dt);
+      read()
         .then((raw) => start(raw, dir))
         .catch((err: unknown) => report(`Couldn't read dropped files: ${message(err)}`));
     },
