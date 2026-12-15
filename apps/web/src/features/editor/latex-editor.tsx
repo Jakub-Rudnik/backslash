@@ -31,9 +31,10 @@ import {
   lineNumbers,
   rectangularSelection,
 } from "@codemirror/view";
-import { latex } from "codemirror-lang-latex";
+import { latex, latexLanguage } from "codemirror-lang-latex";
 import { yCollab, yUndoManagerKeymap } from "y-codemirror.next";
 import * as Y from "yjs";
+import { fileCompletionSource, openInInsertedPathArgument } from "./file-completion";
 import { insertNewline } from "./newline";
 import type { HocuspocusProvider } from "@hocuspocus/provider";
 
@@ -45,6 +46,7 @@ export type Reveal = {
 type LatexEditorProps = {
   ytext: Y.Text;
   path: string;
+  files: readonly string[];
   reveal?: Reveal | null;
   readOnly?: boolean;
   awareness: HocuspocusProvider["awareness"];
@@ -56,6 +58,9 @@ const fullHeight = EditorView.theme({
   "&": { height: "100%", width: "100%" },
   ".cm-scroller": { overflow: "auto" },
 });
+
+const FILE_ICON =
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="2" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/></svg>';
 
 const appTheme = EditorView.theme({
   "&": { backgroundColor: "var(--background)", color: "var(--foreground)" },
@@ -72,6 +77,14 @@ const appTheme = EditorView.theme({
   "&.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground, .cm-selectionBackground, .cm-content ::selection":
     { backgroundColor: "color-mix(in oklch, var(--ring) 35%, transparent)" },
   ".cm-panels": { backgroundColor: "var(--muted)", color: "var(--foreground)" },
+  ".cm-completionIcon-file::after": {
+    content: "''",
+    display: "inline-block",
+    width: "0.9em",
+    height: "0.9em",
+    backgroundColor: "currentColor",
+    mask: `url("data:image/svg+xml,${encodeURIComponent(FILE_ICON)}") center / contain no-repeat`,
+  },
   ".cm-tooltip": {
     backgroundColor: "var(--popover)",
     color: "var(--popover-foreground)",
@@ -144,13 +157,25 @@ const setup = [
 
 const LATEX_EXTENSIONS = /\.(tex|sty|cls|ltx|dtx|bbx|cbx)$/;
 
-function languageFor(path: string) {
-  return LATEX_EXTENSIONS.test(path) ? [latex()] : [];
+type FileList = { paths: readonly string[]; current: string };
+
+function languageFor(files: FileList) {
+  if (!LATEX_EXTENSIONS.test(files.current)) return [];
+  const source = fileCompletionSource(
+    () => files.paths,
+    () => files.current,
+  );
+  return [
+    latex({ enableAutocomplete: false }),
+    latexLanguage.data.of({ autocomplete: source }),
+    openInInsertedPathArgument,
+  ];
 }
 
 export function LatexEditor({
   ytext,
   path,
+  files,
   reveal,
   readOnly = false,
   awareness,
@@ -162,7 +187,7 @@ export function LatexEditor({
   const themeCompartment = useRef(new Compartment());
   const darkRef = useRef(dark);
   const languageCompartment = useRef(new Compartment());
-  const pathRef = useRef(path);
+  const fileListRef = useRef<FileList>({ paths: files, current: path });
   const readOnlyCompartment = useRef(new Compartment());
   const readOnlyRef = useRef(readOnly);
 
@@ -174,7 +199,7 @@ export function LatexEditor({
         doc: ytext.toJSON(),
         extensions: [
           setup,
-          languageCompartment.current.of(languageFor(pathRef.current)),
+          languageCompartment.current.of(languageFor(fileListRef.current)),
           readOnlyCompartment.current.of(EditorState.readOnly.of(readOnlyRef.current)),
           lineWrapCompartment.of(lineWrapExtension(readLineWrap())),
           fullHeight,
@@ -200,9 +225,13 @@ export function LatexEditor({
   }, [readOnly]);
 
   useEffect(() => {
-    pathRef.current = path;
+    fileListRef.current.paths = files;
+  }, [files]);
+
+  useEffect(() => {
+    fileListRef.current.current = path;
     viewRef.current?.dispatch({
-      effects: languageCompartment.current.reconfigure(languageFor(path)),
+      effects: languageCompartment.current.reconfigure(languageFor(fileListRef.current)),
     });
   }, [path]);
 
