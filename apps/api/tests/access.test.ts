@@ -1,8 +1,17 @@
-import { createDb, projects, runMigrations, user } from "@backslash/db";
+import { collabDocuments, createDb, projects, runMigrations, user } from "@backslash/db";
 import { eq } from "drizzle-orm";
 import { createAuth } from "@backslash/db/auth";
 import type { CompileRequest, SharedBuild } from "@backslash/shared";
-import { createBlobFile, createFile, seedProject } from "@backslash/shared/doc";
+import {
+  createBlobFile,
+  createFile,
+  createFolder,
+  getMainFile,
+  listFiles,
+  listFolders,
+  seedProject,
+  setMainFile,
+} from "@backslash/shared/doc";
 import type { FastifyInstance, InjectOptions } from "fastify";
 import { createHash } from "node:crypto";
 import { mkdtemp, rm, stat } from "node:fs/promises";
@@ -61,6 +70,8 @@ async function compileProject(user: User, project: string) {
   return waitForBuild(project, seq);
 }
 
+const SEED_SOURCE = "\\documentclass{article}\\begin{document}x\\end{document}";
+
 let signUps = 0;
 
 async function signUp(name: string): Promise<User & { email: string }> {
@@ -82,7 +93,7 @@ async function createProject(owner: User, name = "Thesis") {
   expect(res.statusCode).toBe(201);
   const { id } = res.json<{ id: string }>();
   const doc = new Y.Doc();
-  seedProject(doc, "\\documentclass{article}\\begin{document}x\\end{document}");
+  seedProject(doc, SEED_SOURCE);
   docs.set(id, doc);
   return id;
 }
@@ -212,6 +223,15 @@ describe("access matrix", () => {
       }),
     ],
     [
+      "POST duplicate",
+      "viewer",
+      () => ({
+        method: "POST",
+        url: `/api/projects/${projectId}/duplicate`,
+        payload: { name: "Copy" },
+      }),
+    ],
+    [
       "GET blob",
       "viewer",
       () => ({ method: "GET", url: `/api/projects/${projectId}/blobs/${hash}` }),
@@ -312,6 +332,86 @@ describe("cross-project isolation", () => {
     const files = JSON.stringify(job!.request.files);
     expect(files).toContain("from server");
     expect(files).not.toContain("/etc/passwd");
+  });
+});
+
+describe("duplicating", () => {
+  async function duplicate(user: User, project: string, name = "Copy") {
+    return request(user, {
+      method: "POST",
+      url: `/api/projects/${project}/duplicate`,
+      payload: { name },
+    });
+  }
+
+  async function storedDoc(project: string) {
+    const [row] = await db
+      .select({ data: collabDocuments.data })
+      .from(collabDocuments)
+      .where(eq(collabDocuments.projectId, project));
+    const doc = new Y.Doc();
+    if (row) Y.applyUpdate(doc, row.data);
+    return doc;
+  }
+
+  test("a copy keeps files, folders and main file, and belongs to whoever copied it", async () => {
+    const owner = await signUp("original");
+    const reader = await signUp("reader");
+    const p = await createProject(owner, "Original");
+    await join_(reader, await invite(owner, p, "viewer"));
+    const source = docs.get(p)!;
+    createFolder(source, "empty");
+    setMainFile(source, createFile(source, "ch/intro.tex", "intro"));
+    const { hash } = (await uploadBlob(owner, p, "figure")).json<{ hash: string }>();
+    createBlobFile(source, "fig.png", hash, 6);
+
+    const res = await duplicate(reader, p, "Mine");
+    expect(res.statusCode, res.body).toBe(201);
+    const { id } = res.json<{ id: string }>();
+
+    const copy = await storedDoc(id);
+    const files = Object.fromEntries(
+      listFiles(copy).map((f) => [f.path, f.kind === "text" ? f.text.toJSON() : f.hash]),
+    );
+    expect(files).toEqual({ "ch/intro.tex": "intro", "fig.png": hash, "main.tex": SEED_SOURCE });
+    expect(listFolders(copy)).toContain("empty");
+    expect(getMainFile(copy)?.path).toBe("ch/intro.tex");
+
+    const blob = await request(reader, { method: "GET", url: `/api/projects/${id}/blobs/${hash}` });
+    expect(blob.statusCode).toBe(200);
+    expect((await request(owner, { method: "GET", url: `/api/projects/${id}` })).statusCode).toBe(
+      404,
+    );
+    const summary = (await request(reader, { method: "GET", url: `/api/projects/${id}` })).json<{
+      name: string;
+      role: string;
+    }>();
+    expect(summary).toMatchObject({ name: "Mine", role: "owner" });
+    const usage = (await request(reader, { method: "GET", url: "/api/account/usage" })).json<{
+      storage: { used: number };
+    }>();
+    expect(usage.storage.used).toBe(6);
+  });
+
+  test("a copy must fit the new owner's storage, already owned files are free", async () => {
+    const owner = await signUp("heavy");
+    const reader = await signUp("crowded");
+    const p = await createProject(owner, "Heavy");
+    const { hash } = (await uploadBlob(owner, p, "h".repeat(40 * 1024))).json<{ hash: string }>();
+    createBlobFile(docs.get(p)!, "big.png", hash, 40 * 1024);
+    await join_(reader, await invite(owner, p, "viewer"));
+    const own = await createProject(reader, "Own");
+    expect((await uploadBlob(reader, own, "r".repeat(40 * 1024))).statusCode).toBe(200);
+
+    const list = async (u: User) =>
+      (await request(u, { method: "GET", url: "/api/projects" })).json<unknown[]>().length;
+    const before = await list(reader);
+    const rejected = await duplicate(reader, p);
+    expect(rejected.statusCode).toBe(403);
+    expect(rejected.json<{ error: string }>().error).toMatch(/storage/);
+    expect(await list(reader)).toBe(before);
+
+    expect((await duplicate(owner, p)).statusCode).toBe(201);
   });
 });
 
