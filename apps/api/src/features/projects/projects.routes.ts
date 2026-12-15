@@ -4,6 +4,7 @@ import {
   UpdateMember,
   UpdateProject,
   type CreatedInvite,
+  type CreatedProject,
   type InvitePreview,
   type ProjectInvite,
   type ProjectMember,
@@ -17,14 +18,17 @@ import * as z from "zod";
 import { requireProject, requireUser } from "../../lib/access.ts";
 import type { ProjectEvents } from "../../lib/events.ts";
 import { rateLimit } from "../../lib/rate-limit.ts";
-import { ownedProjectCount, quotasOf, type Quotas } from "../../lib/usage.ts";
+import { MB, ownedProjectCount, quotasOf, type Quotas } from "../../lib/usage.ts";
 import type { RateLimitStore } from "@backslash/db/auth";
+import type { SnapshotSource } from "../compile/collab.client.ts";
+import { duplicateProject, StorageFullError } from "./projects.duplicate.ts";
 
 export type ProjectRoutesOptions = {
   db: Db;
   events: ProjectEvents;
   limits: RateLimitStore;
   quotas: Quotas;
+  snapshots: SnapshotSource;
 };
 
 const INVITE_TTL_MS = 7 * 24 * 3600_000;
@@ -41,8 +45,14 @@ function badRequest(reply: FastifyReply, error: z.ZodError) {
 
 export async function projectRoutes(
   app: FastifyInstance,
-  { db, events, limits, quotas }: ProjectRoutesOptions,
+  { db, events, limits, quotas, snapshots }: ProjectRoutesOptions,
 ) {
+  async function projectQuotaError(userId: string) {
+    const { projectsPerUser } = await quotasOf(db, userId, quotas);
+    if ((await ownedProjectCount(db, userId)) < projectsPerUser) return null;
+    return `You can own at most ${projectsPerUser} projects, delete one first`;
+  }
+
   app.get("/projects", async (req, reply) => {
     const me = requireUser(req, reply);
     if (!me) return reply;
@@ -68,18 +78,41 @@ export async function projectRoutes(
     const body = CreateProject.safeParse(req.body);
     if (!body.success) return badRequest(reply, body.error);
     if (!(await rateLimit(limits, req, reply, "createProject"))) return reply;
-    const { projectsPerUser } = await quotasOf(db, me.id, quotas);
-    if ((await ownedProjectCount(db, me.id)) >= projectsPerUser) {
-      return reply
-        .code(403)
-        .send({ error: `You can own at most ${projectsPerUser} projects, delete one first` });
-    }
+    const quotaError = await projectQuotaError(me.id);
+    if (quotaError) return reply.code(403).send({ error: quotaError });
     const id = newId();
     await db.transaction(async (tx) => {
       await tx.insert(projects).values({ id, name: body.data.name, ownerId: me.id });
       await tx.insert(projectMembers).values({ projectId: id, userId: me.id, role: "owner" });
     });
     return reply.code(201).send({ id });
+  });
+
+  app.post("/projects/:id/duplicate", async (req, reply) => {
+    const access = await requireProject(db, req, reply, "viewer");
+    if (!access) return reply;
+    const body = CreateProject.safeParse(req.body);
+    if (!body.success) return badRequest(reply, body.error);
+    if (!(await rateLimit(limits, req, reply, "createProject"))) return reply;
+    const me = access.user;
+    const quotaError = await projectQuotaError(me.id);
+    if (quotaError) return reply.code(403).send({ error: quotaError });
+
+    try {
+      const id = newId();
+      await duplicateProject(db, quotas, {
+        id,
+        sourceId: access.projectId,
+        ownerId: me.id,
+        name: body.data.name,
+        state: await snapshots(access.projectId),
+      });
+      return reply.code(201).send({ id } satisfies CreatedProject);
+    } catch (err) {
+      if (!(err instanceof StorageFullError)) throw err;
+      const limit = Math.round(err.limit / MB);
+      return reply.code(403).send({ error: `Not enough storage for the copy (${limit} MB)` });
+    }
   });
 
   app.get("/projects/:id", async (req, reply) => {

@@ -1,5 +1,6 @@
 import type { ProjectSummary } from "@backslash/shared";
 import {
+  Copy01Icon,
   Delete02Icon,
   Logout01Icon,
   MoreHorizontalIcon,
@@ -109,6 +110,7 @@ export function DashboardPage() {
   const [dialog, setDialog] = useState<
     | { kind: "create" }
     | { kind: "rename"; project: ProjectSummary }
+    | { kind: "duplicate"; project: ProjectSummary }
     | { kind: "delete"; project: ProjectSummary }
     | { kind: "leave"; project: ProjectSummary }
     | null
@@ -171,20 +173,24 @@ export function DashboardPage() {
                   <HugeiconsIcon icon={MoreHorizontalIcon} className="size-4" />
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end" className="w-48">
+                  {p.role === "owner" && (
+                    <DropdownMenuItem onClick={() => setDialog({ kind: "rename", project: p })}>
+                      <HugeiconsIcon icon={PencilEdit01Icon} />
+                      Rename
+                    </DropdownMenuItem>
+                  )}
+                  <DropdownMenuItem onClick={() => setDialog({ kind: "duplicate", project: p })}>
+                    <HugeiconsIcon icon={Copy01Icon} />
+                    Duplicate
+                  </DropdownMenuItem>
                   {p.role === "owner" ? (
-                    <>
-                      <DropdownMenuItem onClick={() => setDialog({ kind: "rename", project: p })}>
-                        <HugeiconsIcon icon={PencilEdit01Icon} />
-                        Rename
-                      </DropdownMenuItem>
-                      <DropdownMenuItem
-                        variant="destructive"
-                        onClick={() => setDialog({ kind: "delete", project: p })}
-                      >
-                        <HugeiconsIcon icon={Delete02Icon} />
-                        Delete
-                      </DropdownMenuItem>
-                    </>
+                    <DropdownMenuItem
+                      variant="destructive"
+                      onClick={() => setDialog({ kind: "delete", project: p })}
+                    >
+                      <HugeiconsIcon icon={Delete02Icon} />
+                      Delete
+                    </DropdownMenuItem>
                   ) : (
                     <DropdownMenuItem
                       variant="destructive"
@@ -223,6 +229,19 @@ export function DashboardPage() {
           onSubmit={async (name) => {
             await api.renameProject(dialog.project.id, name);
             await refresh();
+          }}
+        />
+      )}
+      {dialog?.kind === "duplicate" && (
+        <NameDialog
+          title="Duplicate project"
+          initial={`${dialog.project.name} (copy)`.slice(0, 100)}
+          submitLabel="Duplicate"
+          onClose={() => setDialog(null)}
+          onSubmit={async (name) => {
+            const { id } = await api.duplicateProject(dialog.project.id, name);
+            void refresh();
+            void navigate(`/p/${id}`);
           }}
         />
       )}

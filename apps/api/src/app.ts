@@ -65,6 +65,7 @@ export function buildApp(deps: AppDeps) {
         events: deps.events,
         limits: deps.rateLimits,
         quotas: deps.quotas,
+        snapshots: deps.snapshots,
       });
       api.register(blobRoutes, {
         db,
