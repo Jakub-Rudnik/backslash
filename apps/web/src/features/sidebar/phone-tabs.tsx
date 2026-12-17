@@ -7,15 +7,17 @@ export function PhoneTabs({
   view,
   tab,
   onSelect,
+  outputLabel = "PDF",
 }: {
   view: SidebarView;
   tab: PhoneTab;
   onSelect: (tab: PhoneTab) => void;
+  outputLabel?: string;
 }) {
   const tabs = [
     { id: "view", label: view.title, icon: view.icon },
     { id: "code", label: "Code", icon: SourceCodeIcon },
-    { id: "pdf", label: "PDF", icon: FileViewIcon },
+    { id: "pdf", label: outputLabel, icon: FileViewIcon },
   ] as const;
 
   return (
