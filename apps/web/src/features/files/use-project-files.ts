@@ -1,4 +1,5 @@
 import {
+  canBeMainFile,
   createFile,
   createFolder,
   deleteFile,
@@ -80,8 +81,9 @@ export function useProjectFiles(session: CollabSession | null, type: ProjectType
       renameFolder: (from: string, to: string) => renameFolder(doc(), from, to),
       removeFolder: (dir: string) => deleteFolder(doc(), dir),
       setMain: (id: string) => setMainFile(doc(), id),
+      canBeMain: (path: string) => canBeMainFile(type, path),
     };
-  }, [session]);
+  }, [session, type]);
 
   return { ...state, ...actions };
 }

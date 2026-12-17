@@ -6,7 +6,7 @@ import {
   type ProjectSummary,
 } from "@backslash/shared";
 import type { HocuspocusProvider } from "@hocuspocus/provider";
-import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { Download04Icon, MinusSignIcon, PlayIcon, PlusSignIcon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
@@ -201,6 +201,7 @@ function ProjectEditor({
   const collab = useCollab(projectId, account);
   const { session, status, synced, denied, me, peers, setCompiling, setActiveFile } = collab;
   const readOnly = collab.readOnly ?? role === "viewer";
+  const compiles = type === "latex";
   const build = useSharedBuild(session);
   const project = useProjectFiles(session, type);
   const { preferences, update: updatePreferences } = usePreferences();
@@ -243,6 +244,13 @@ function ProjectEditor({
   const [shareOpen, setShareOpen] = useState(false);
   const [errorsOpen, setErrorsOpen] = useState(false);
   const { settings: layout, update: updateLayout } = useLayoutSettings();
+
+  useLayoutEffect(() => {
+    document.body.dataset.projectType = type;
+    return () => {
+      delete document.body.dataset.projectType;
+    };
+  }, [type]);
 
   const { run, isPending, error } = useCompile(projectId, build.latest);
   useEffect(() => {
@@ -337,7 +345,7 @@ function ProjectEditor({
   }
 
   async function compile() {
-    if (!session || !synced || !mainFile) return;
+    if (!compiles || !session || !synced || !mainFile) return;
     setErrorsOpen(false);
     const ready = readOnly || (await waitForSync(session.provider));
     setSyncError(
@@ -354,7 +362,7 @@ function ProjectEditor({
   }, [synced]);
 
   useShortcut(
-    (e) => mod(e) && (e.key === "s" || e.key === "Enter"),
+    (e) => mod(e) && (e.key === "s" || (compiles && e.key === "Enter")),
     () => void compile(),
   );
 
@@ -445,7 +453,7 @@ function ProjectEditor({
                 ),
             },
           ]),
-      ...(mainFile
+      ...(compiles && mainFile
         ? [{ id: "compile", title: "Compile", keys: "Ctrl+S", run: () => void compile() }]
         : []),
       ...(errors.length > 0
@@ -567,16 +575,18 @@ function ProjectEditor({
   const pdfPane = (
     <>
       <div className="@container flex h-10 shrink-0 items-center gap-3 border-b px-2 text-sm">
-        <Button
-          size="sm"
-          className="h-7"
-          onClick={() => void compile()}
-          disabled={isPending || !synced || !mainFile}
-          title={synced && !mainFile ? "Add a .tex file to compile" : undefined}
-        >
-          <HugeiconsIcon icon={PlayIcon} data-icon="inline-start" />
-          Recompile
-        </Button>
+        {compiles && (
+          <Button
+            size="sm"
+            className="h-7"
+            onClick={() => void compile()}
+            disabled={isPending || !synced || !mainFile}
+            title={synced && !mainFile ? "Add a .tex file to compile" : undefined}
+          >
+            <HugeiconsIcon icon={PlayIcon} data-icon="inline-start" />
+            Recompile
+          </Button>
+        )}
         <CompileStatus
           compiling={compiling}
           build={build.latest}
