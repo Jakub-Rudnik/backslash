@@ -9,7 +9,7 @@ import { DEFAULT_IMAGE_FOLDER } from "@backslash/shared/doc";
 
 export type ImageTargetType = "tex" | "md";
 export type ImageSource = "paste" | "drop";
-export type TexPlacement = "figure" | "inline";
+export type TexPlacement = "figure" | "subfigure" | "inline";
 
 export interface IncomingImage {
   name: string;
@@ -46,9 +46,22 @@ export interface ImageInsertInput {
   now?: Date;
 }
 
+export interface TexLayout {
+  lineBreakBefore: boolean;
+  lineBreakAfter: boolean;
+  indent: boolean;
+}
+
+export interface TexInsertion extends TexLayout {
+  placement: TexPlacement;
+  figureLabel: string;
+}
+
 export interface ImageInsertPlan {
   targetType: ImageTargetType | null;
-  placement: TexPlacement | null;
+  from: number;
+  to: number;
+  tex: TexInsertion | null;
   uploads: PlannedImageUpload[];
   refusals: ImageRefusal[];
   snippet: string | null;
@@ -115,6 +128,16 @@ const TEX_NON_IMAGE_REFUSAL =
   "Only PNG, JPEG, WebP, GIF and PDF images can be inserted into a .tex file";
 const MD_NON_IMAGE_REFUSAL = "Only browser-supported images can be inserted into an .md file";
 const LABEL_PATTERN = /\\label\s*\{([^{}]*)\}/g;
+const ENVIRONMENT_PATTERN = /\\(begin|end)\s*\{([^{}]*)\}/g;
+const VERBATIM_BLOCK =
+  /\\begin\s*\{(verbatim\*?|Verbatim\*?|lstlisting|minted|comment)\}[\s\S]*?(?:\\end\s*\{\1\}|$)/g;
+const INLINE_VERB = /\\verb\*?([^a-zA-Z\s])[^\n]*?(?:\1|$)/gm;
+const FIGURE_BEGIN_LINE = /^(\s*)\\begin\s*\{figure\*?\}\s*(?:\[[^\]]*\])?\s*$/;
+const FIGURE_END_LINE = /^(\s*)\\end\s*\{figure\*?\}\s*$/;
+const FIGURE_ENVIRONMENTS = new Set(["figure", "figure*"]);
+const ALIGNMENT_ENVIRONMENTS = new Set(["center", "flushleft", "flushright"]);
+const SINGLE_SUBFIGURE_WIDTH = "0.48";
+const SUBFIGURES_PER_ROW = 3;
 
 export function imageTargetType(filePath: string): ImageTargetType | null {
   if (isTexFile(filePath)) return "tex";
@@ -309,6 +332,14 @@ function stripLatexComments(text: string): string {
   return out;
 }
 
+function blank(match: string): string {
+  return match.replace(/[^\n]/g, " ");
+}
+
+function maskLatex(text: string): string {
+  return stripLatexComments(text.replace(VERBATIM_BLOCK, blank).replace(INLINE_VERB, blank));
+}
+
 export function extractTexLabels(text: string): Set<string> {
   const labels = new Set<string>();
   const cleaned = stripLatexComments(text);
@@ -344,38 +375,177 @@ function allocateLabel(source: ImageSource, path: string, usedLabels: Set<string
   }
 }
 
-function texPlacementAt(text: string, from: number, to: number): TexPlacement {
-  const clampedFrom = Math.max(0, Math.min(from, text.length));
-  const clampedTo = Math.max(clampedFrom, Math.min(to, text.length));
-  const lineStart = clampedFrom === 0 ? 0 : text.lastIndexOf("\n", clampedFrom - 1) + 1;
-  const rawLineEnd = text.indexOf("\n", clampedTo);
-  const lineEnd = rawLineEnd === -1 ? text.length : rawLineEnd;
-  const before = text.slice(lineStart, clampedFrom);
-  const after = text.slice(clampedTo, lineEnd);
-  return before.trim() === "" && after.trim() === "" ? "figure" : "inline";
+function environmentsAt(cleaned: string, pos: number): string[] {
+  const stack: string[] = [];
+  for (const match of cleaned.slice(0, pos).matchAll(ENVIRONMENT_PATTERN)) {
+    const name = match[2]!.trim();
+    if (match[1] === "begin") {
+      stack.push(name);
+      continue;
+    }
+    const open = stack.lastIndexOf(name);
+    if (open !== -1) stack.length = open;
+  }
+  return stack;
 }
 
-export function buildTexSnippet(
-  items: readonly SnippetImage[],
-  placement: TexPlacement,
-): string | null {
-  if (items.length === 0) return null;
-  if (placement === "inline") {
-    return items.map((item) => `\\includegraphics{${item.path}}`).join(" ");
+function blockPlacementAt(cleaned: string, pos: number): TexPlacement {
+  const enclosing = environmentsAt(cleaned, pos).filter(
+    (name) => !ALIGNMENT_ENVIRONMENTS.has(name),
+  );
+  const innermost = enclosing.at(-1);
+  if (innermost !== undefined && FIGURE_ENVIRONMENTS.has(innermost)) return "subfigure";
+  return enclosing.some((name) => FIGURE_ENVIRONMENTS.has(name)) ? "inline" : "figure";
+}
+
+interface TexRange extends TexLayout {
+  from: number;
+  to: number;
+}
+
+interface TexTarget extends TexRange {
+  placement: TexPlacement;
+}
+
+function lineBounds(text: string, from: number, to: number) {
+  const start = from === 0 ? 0 : text.lastIndexOf("\n", from - 1) + 1;
+  const rawEnd = text.indexOf("\n", to);
+  return { start, end: rawEnd === -1 ? text.length : rawEnd };
+}
+
+function figureEdgeTarget(
+  cleaned: string,
+  lineStart: number,
+  lineEnd: number,
+  cursor: number,
+): TexTarget | null {
+  const line = cleaned.slice(lineStart, lineEnd);
+  const begin = FIGURE_BEGIN_LINE.exec(line);
+  const end = begin ? null : FIGURE_END_LINE.exec(line);
+  const match = begin ?? end;
+  if (!match) return null;
+  const commandStart = lineStart + match[1]!.length;
+  const beforeCommand = cursor <= commandStart;
+
+  let target: TexRange;
+  let contextPos: number;
+  if (begin && beforeCommand) {
+    contextPos = lineStart;
+    target = {
+      from: commandStart,
+      to: commandStart,
+      lineBreakBefore: false,
+      lineBreakAfter: true,
+      indent: false,
+    };
+  } else if (end && beforeCommand) {
+    if (lineStart === 0) return null;
+    let previous = lineBounds(cleaned, lineStart - 1, lineStart - 1);
+    while (previous.start > 0 && cleaned.slice(previous.start, previous.end).trim() === "") {
+      previous = lineBounds(cleaned, previous.start - 1, previous.start - 1);
+    }
+    const previousIsBegin = FIGURE_BEGIN_LINE.test(cleaned.slice(previous.start, previous.end));
+    contextPos = lineStart;
+    target = {
+      from: previous.end,
+      to: previous.end,
+      lineBreakBefore: true,
+      lineBreakAfter: false,
+      indent: previousIsBegin,
+    };
+  } else {
+    contextPos = lineEnd;
+    target = {
+      from: lineEnd,
+      to: lineEnd,
+      lineBreakBefore: true,
+      lineBreakAfter: false,
+      indent: begin !== null,
+    };
   }
-  const blocks = items.map((item, i) => {
-    const captionStop = i * 2 + 1;
-    const labelStop = i * 2 + 2;
+  const placement = blockPlacementAt(cleaned, contextPos);
+  return placement === "inline" ? null : { ...target, placement };
+}
+
+function texTargetAt(text: string, from: number, to: number): TexTarget {
+  const clampedFrom = Math.max(0, Math.min(from, text.length));
+  const clampedTo = Math.max(clampedFrom, Math.min(to, text.length));
+  const line = lineBounds(text, clampedFrom, clampedTo);
+  const cleaned = maskLatex(text.slice(0, line.end));
+  const inline: TexTarget = {
+    from: clampedFrom,
+    to: clampedTo,
+    placement: "inline",
+    lineBreakBefore: false,
+    lineBreakAfter: false,
+    indent: false,
+  };
+
+  if (clampedFrom === clampedTo) {
+    const edge = figureEdgeTarget(cleaned, line.start, line.end, clampedFrom);
+    if (edge) return edge;
+  }
+  const before = text.slice(line.start, clampedFrom);
+  const after = text.slice(clampedTo, line.end);
+  if (before.trim() !== "" || after.trim() !== "") return inline;
+  return { ...inline, placement: blockPlacementAt(cleaned, clampedFrom) };
+}
+
+function subfigureWidth(count: number): string {
+  if (count === 1) return SINGLE_SUBFIGURE_WIDTH;
+  return String(Math.round(900 / Math.min(count, SUBFIGURES_PER_ROW)) / 1000);
+}
+
+function subfigureLines(items: readonly SnippetImage[], widthField: number): string[] {
+  const width = `\${${widthField}:${subfigureWidth(items.length)}\\linewidth}`;
+  return items.flatMap((item, i) => [
+    ...(i === 0 ? [] : [i % SUBFIGURES_PER_ROW === 0 ? "\\par\\medskip" : "\\hfill"]),
+    `\\begin{subfigure}[b]{${width}}`,
+    "\t\\centering",
+    `\t\\includegraphics[width=\\linewidth]{${item.path}}`,
+    `\t\\caption{\${${i * 2 + 1}}}`,
+    `\t\\label{\${${i * 2 + 2}:${item.label}}}`,
+    "\\end{subfigure}",
+  ]);
+}
+
+function figureLines(items: readonly SnippetImage[], figureLabel: string): string[] {
+  if (items.length === 1) {
+    const item = items[0]!;
     return [
       "\\begin{figure}[htbp]",
       "\t\\centering",
       `\t\\includegraphics[width=\\linewidth]{${item.path}}`,
-      `\t\\caption{\${${captionStop}}}`,
-      `\t\\label{\${${labelStop}:${item.label}}}`,
+      "\t\\caption{${1}}",
+      `\t\\label{\${2:${item.label}}}`,
       "\\end{figure}",
-    ].join("\n");
-  });
-  return `${blocks.join("\n\n")}\${0}`;
+    ];
+  }
+  const captionField = items.length * 2 + 1;
+  return [
+    "\\begin{figure}[htbp]",
+    "\t\\centering",
+    ...subfigureLines(items, captionField + 2).map((line) => `\t${line}`),
+    `\t\\caption{\${${captionField}}}`,
+    `\t\\label{\${${captionField + 1}:${figureLabel}}}`,
+    "\\end{figure}",
+  ];
+}
+
+export function buildTexSnippet(
+  items: readonly SnippetImage[],
+  insertion: TexInsertion,
+): string | null {
+  if (items.length === 0) return null;
+  if (insertion.placement === "inline") {
+    return items.map((item) => `\\includegraphics{${item.path}}`).join(" ");
+  }
+  const lines =
+    insertion.placement === "figure"
+      ? figureLines(items, insertion.figureLabel)
+      : subfigureLines(items, items.length * 2 + 1);
+  const body = (insertion.indent ? lines.map((line) => `\t${line}`) : lines).join("\n");
+  return `${insertion.lineBreakBefore ? "\n" : ""}${body}\${0}${insertion.lineBreakAfter ? "\n" : ""}`;
 }
 
 export function relativeImagePath(fromFilePath: string, targetPath: string): string {
@@ -424,12 +594,19 @@ export function formatRefusalMessage(refusal: ImageRefusal): string {
 export function planImageInsert(input: ImageInsertInput): ImageInsertPlan {
   const targetType = imageTargetType(input.filePath);
   if (!targetType) {
-    return { targetType: null, placement: null, uploads: [], refusals: [], snippet: null };
+    return {
+      targetType: null,
+      from: input.from,
+      to: input.to ?? input.from,
+      tex: null,
+      uploads: [],
+      refusals: [],
+      snippet: null,
+    };
   }
 
-  const from = input.from;
-  const to = input.to ?? from;
-  const placement = targetType === "tex" ? texPlacementAt(input.text, from, to) : null;
+  const target =
+    targetType === "tex" ? texTargetAt(input.text, input.from, input.to ?? input.from) : null;
   const folder = normalizeImageFolder(input.imageFolder ?? DEFAULT_IMAGE_FOLDER);
   const now = input.now ?? new Date();
 
@@ -484,14 +661,25 @@ export function planImageInsert(input: ImageInsertInput): ImageInsertPlan {
     });
   }
 
-  const snippet =
-    targetType === "tex"
-      ? buildTexSnippet(uploads, placement!)
-      : buildMarkdownSnippet(uploads, input.filePath);
+  const tex: TexInsertion | null = target && {
+    placement: target.placement,
+    figureLabel:
+      target.placement === "figure" && uploads.length > 1
+        ? allocateLabel("paste", "", usedLabels)
+        : "",
+    lineBreakBefore: target.lineBreakBefore,
+    lineBreakAfter: target.lineBreakAfter,
+    indent: target.indent,
+  };
+  const snippet = tex
+    ? buildTexSnippet(uploads, tex)
+    : buildMarkdownSnippet(uploads, input.filePath);
 
   return {
     targetType,
-    placement,
+    from: target?.from ?? input.from,
+    to: target?.to ?? input.to ?? input.from,
+    tex,
     uploads,
     refusals,
     snippet,

@@ -33,17 +33,22 @@ interface PlanOptions {
   now?: Date;
 }
 
-function planAt(marked: string, files: readonly IncomingImage[], options: PlanOptions = {}) {
+function parseMarked(marked: string) {
   const first = marked.indexOf("|");
   const second = marked.indexOf("|", first + 1);
   const hasSelection = second !== -1;
   const text = hasSelection
     ? marked.slice(0, first) + marked.slice(first + 1, second) + marked.slice(second + 1)
     : marked.slice(0, first) + marked.slice(first + 1);
+  return { text, from: first, to: hasSelection ? second - 1 : first };
+}
+
+function planAt(marked: string, files: readonly IncomingImage[], options: PlanOptions = {}) {
+  const { text, from, to } = parseMarked(marked);
   const input: ImageInsertInput = {
     text,
-    from: first,
-    to: hasSelection ? second - 1 : first,
+    from,
+    to,
     filePath: options.filePath ?? "main.tex",
     projectPaths: options.projectPaths ?? ["main.tex"],
     projectFolders: options.projectFolders,
@@ -56,8 +61,12 @@ function planAt(marked: string, files: readonly IncomingImage[], options: PlanOp
   return planImageInsert(input);
 }
 
-function applySnippet(doc: string, from: number, template: string) {
-  let state = EditorState.create({ doc, selection: { anchor: from } });
+function applySnippet(doc: string, from: number, template: string, to = from) {
+  let state = EditorState.create({
+    doc,
+    selection: { anchor: from, head: to },
+    extensions: EditorState.allowMultipleSelections.of(true),
+  });
   const editor = {
     get state() {
       return state;
@@ -66,20 +75,28 @@ function applySnippet(doc: string, from: number, template: string) {
       state = tr.state;
     },
   };
-  snippet(template)(editor, null, from, from);
+  snippet(template)(editor, null, from, to);
   return {
     get state() {
       return state;
     },
+    selected: () => state.sliceDoc(state.selection.main.from, state.selection.main.to),
+    selections: () => state.selection.ranges.map((range) => state.sliceDoc(range.from, range.to)),
     next: () => nextSnippetField(editor),
     prev: () => prevSnippetField(editor),
   };
 }
 
+function insertAt(marked: string, files: readonly IncomingImage[], options: PlanOptions = {}) {
+  const plan = planAt(marked, files, options);
+  const { text } = parseMarked(marked);
+  return { plan, session: applySnippet(text, plan.from, plan.snippet!, plan.to) };
+}
+
 describe("insert image into .tex", () => {
   test("inserts a figure snippet on an empty line and bare includegraphics mid-line", () => {
     const emptyLine = planAt("\\section{Intro}\n\n|\n\\end{document}", [PASTE_PNG]);
-    expect(emptyLine.placement).toBe("figure");
+    expect(emptyLine.tex?.placement).toBe("figure");
     expect(emptyLine.uploads).toEqual([
       {
         index: 0,
@@ -103,22 +120,22 @@ describe("insert image into .tex", () => {
     );
 
     const indentedEmptyLine = planAt("\\begin{document}\n  |\n\\end{document}", [DROP_PNG]);
-    expect(indentedEmptyLine.placement).toBe("figure");
+    expect(indentedEmptyLine.tex?.placement).toBe("figure");
     expect(indentedEmptyLine.uploads[0]?.path).toBe("img/plot.png");
 
     const midLine = planAt("See | for details.", [PASTE_PNG]);
-    expect(midLine.placement).toBe("inline");
+    expect(midLine.tex?.placement).toBe("inline");
     expect(midLine.snippet).toBe("\\includegraphics{img/paste-2026-12-17-150409.png}");
 
     const lineStartWithText = planAt("|Hello world", [DROP_PNG]);
-    expect(lineStartWithText.placement).toBe("inline");
+    expect(lineStartWithText.tex?.placement).toBe("inline");
     expect(lineStartWithText.snippet).toBe("\\includegraphics{img/plot.png}");
 
     const selectedWholeLine = planAt("before\n|replace me|\nafter", [DROP_PNG]);
-    expect(selectedWholeLine.placement).toBe("figure");
+    expect(selectedWholeLine.tex?.placement).toBe("figure");
 
     const selectedPartOfLine = planAt("keep |replace| keep", [DROP_PNG]);
-    expect(selectedPartOfLine.placement).toBe("inline");
+    expect(selectedPartOfLine.tex?.placement).toBe("inline");
   });
 
   test("expands the figure snippet with cursor in caption and Tab moving to label", () => {
@@ -404,13 +421,23 @@ describe("insert image into .tex", () => {
     const bib = planAt("|", [PASTE_PNG], { filePath: "refs.bib" });
     expect(bib).toEqual({
       targetType: null,
-      placement: null,
+      from: 0,
+      to: 0,
+      tex: null,
       uploads: [],
       refusals: [],
       snippet: null,
     });
 
-    expect(buildTexSnippet([], "figure")).toBeNull();
+    expect(
+      buildTexSnippet([], {
+        placement: "figure",
+        figureLabel: "",
+        lineBreakBefore: false,
+        lineBreakAfter: false,
+        indent: false,
+      }),
+    ).toBeNull();
     expect(buildMarkdownSnippet([], "README.md")).toBeNull();
   });
 
@@ -452,6 +479,320 @@ describe("insert image into .tex", () => {
   });
 });
 
+const PASTED = "img/paste-2026-12-17-150409.png";
+
+function dropped(...stems: string[]): IncomingImage[] {
+  return stems.map((stem) => ({ name: `${stem}.png`, type: "image/png", source: "drop" }));
+}
+
+function subfigureLayout(doc: string): string[] {
+  return doc
+    .split("\n")
+    .map((line) => line.trim())
+    .flatMap((line) => {
+      const width = /^\\begin\{subfigure\}\[b\]\{(.*)\}$/.exec(line);
+      if (width) return [width[1]!];
+      return line === "\\hfill" || line === "\\par\\medskip" ? [line] : [];
+    });
+}
+
+describe("insert image into a figure in .tex", () => {
+  test("pastes a subfigure inside a figure with the cursor in its caption, then label and width", () => {
+    const before = [
+      "\\begin{figure}[htbp]",
+      "  \\centering",
+      "  \\includegraphics[width=0.48\\linewidth]{img/a.png}",
+      "  ",
+    ].join("\n");
+    const after = ["", "  \\caption{Both}", "  \\label{fig:1}", "\\end{figure}"].join("\n");
+    const { plan, session } = insertAt(`${before}|${after}`, [PASTE_PNG]);
+
+    expect(plan.tex).toEqual({
+      placement: "subfigure",
+      figureLabel: "",
+      lineBreakBefore: false,
+      lineBreakAfter: false,
+      indent: false,
+    });
+    expect(plan.uploads.map((u) => u.label)).toEqual(["fig:2"]);
+    expect(session.state.doc.toString()).toBe(
+      [
+        before + "\\begin{subfigure}[b]{0.48\\linewidth}",
+        "    \\centering",
+        `    \\includegraphics[width=\\linewidth]{${PASTED}}`,
+        "    \\caption{}",
+        "    \\label{fig:2}",
+        "  \\end{subfigure}",
+      ].join("\n") + after,
+    );
+
+    const captionPos = session.state.doc.toString().indexOf("\\caption{}") + "\\caption{".length;
+    expect(session.state.selection.main.from).toBe(captionPos);
+    expect(session.state.selection.main.empty).toBe(true);
+    expect(session.next()).toBe(true);
+    expect(session.selected()).toBe("fig:2");
+    expect(session.next()).toBe(true);
+    expect(session.selected()).toBe("0.48\\linewidth");
+    expect(session.next()).toBe(true);
+    expect(session.state.selection.main.from).toBe(
+      session.state.doc.toString().indexOf("\\end{subfigure}") + "\\end{subfigure}".length,
+    );
+  });
+
+  test("lays several images on an empty line out as one figure of subfigures, three to a row", () => {
+    const doc = "\\begin{document}\n|\n\\end{document}";
+
+    const one = planAt(doc, dropped("a"));
+    expect(one.tex?.placement).toBe("figure");
+    expect(one.tex?.figureLabel).toBe("");
+    expect(one.snippet).not.toContain("subfigure");
+
+    const { plan: two, session } = insertAt(doc, dropped("a", "b"));
+    expect(two.tex?.placement).toBe("figure");
+    expect(two.tex?.figureLabel).toBe("fig:1");
+    expect(session.state.doc.toString()).toBe(
+      [
+        "\\begin{document}",
+        "\\begin{figure}[htbp]",
+        "  \\centering",
+        "  \\begin{subfigure}[b]{0.45\\linewidth}",
+        "    \\centering",
+        "    \\includegraphics[width=\\linewidth]{img/a.png}",
+        "    \\caption{}",
+        "    \\label{fig:a}",
+        "  \\end{subfigure}",
+        "  \\hfill",
+        "  \\begin{subfigure}[b]{0.45\\linewidth}",
+        "    \\centering",
+        "    \\includegraphics[width=\\linewidth]{img/b.png}",
+        "    \\caption{}",
+        "    \\label{fig:b}",
+        "  \\end{subfigure}",
+        "  \\caption{}",
+        "  \\label{fig:1}",
+        "\\end{figure}",
+        "\\end{document}",
+      ].join("\n"),
+    );
+    const visited = [session.selected()];
+    while (session.next()) visited.push(session.selections().join(" | "));
+    expect(visited).toEqual([
+      "",
+      "fig:a",
+      "",
+      "fig:b",
+      "",
+      "fig:1",
+      "0.45\\linewidth | 0.45\\linewidth",
+      "",
+    ]);
+
+    const layouts = [3, 4, 5].map((n) => {
+      const { session: expanded } = insertAt(doc, dropped("a", "b", "c", "d", "e").slice(0, n));
+      return subfigureLayout(expanded.state.doc.toString());
+    });
+    const third = "0.3\\linewidth";
+    expect(layouts).toEqual([
+      [third, "\\hfill", third, "\\hfill", third],
+      [third, "\\hfill", third, "\\hfill", third, "\\par\\medskip", third],
+      [third, "\\hfill", third, "\\hfill", third, "\\par\\medskip", third, "\\hfill", third],
+    ]);
+
+    const pasted = planAt(doc, [PASTE_PNG, PASTE_PNG], { projectTexts: ["\\label{fig:2}"] });
+    expect(pasted.uploads.map((u) => u.label)).toEqual(["fig:1", "fig:3"]);
+    expect(pasted.tex?.figureLabel).toBe("fig:4");
+  });
+
+  test("adds several subfigures inside a figure without touching its content", () => {
+    const before = [
+      "\\begin{figure*}[t]",
+      "  \\centering",
+      "  \\begin{subfigure}[b]{0.48\\linewidth}",
+      "    \\includegraphics[width=\\linewidth]{img/old.png}",
+      "  \\end{subfigure}",
+      "  ",
+    ].join("\n");
+    const after = "\n\\end{figure*}";
+    const { plan, session } = insertAt(`${before}|${after}`, dropped("a", "b"));
+
+    expect(plan.tex?.placement).toBe("subfigure");
+    expect(plan.tex?.figureLabel).toBe("");
+    const doc = session.state.doc.toString();
+    expect(doc.startsWith(before)).toBe(true);
+    expect(doc.endsWith(after)).toBe(true);
+    expect(doc.slice(before.length, doc.length - after.length).split("\n")).toEqual([
+      "\\begin{subfigure}[b]{0.45\\linewidth}",
+      "    \\centering",
+      "    \\includegraphics[width=\\linewidth]{img/a.png}",
+      "    \\caption{}",
+      "    \\label{fig:a}",
+      "  \\end{subfigure}",
+      "  \\hfill",
+      "  \\begin{subfigure}[b]{0.45\\linewidth}",
+      "    \\centering",
+      "    \\includegraphics[width=\\linewidth]{img/b.png}",
+      "    \\caption{}",
+      "    \\label{fig:b}",
+      "  \\end{subfigure}",
+    ]);
+
+    const five = insertAt(`${before}|${after}`, dropped("a", "b", "c", "d", "e"));
+    expect(subfigureLayout(five.session.state.doc.toString()).slice(1)).toEqual([
+      "0.3\\linewidth",
+      "\\hfill",
+      "0.3\\linewidth",
+      "\\hfill",
+      "0.3\\linewidth",
+      "\\par\\medskip",
+      "0.3\\linewidth",
+      "\\hfill",
+      "0.3\\linewidth",
+    ]);
+  });
+
+  test("finds the figure around the cursor through nested environments and comments", () => {
+    const placement = (marked: string) => planAt(marked, [DROP_PNG]).tex?.placement;
+
+    expect(placement("\\begin{figure}\n\\begin{center}\n|\n\\end{center}\n\\end{figure}")).toBe(
+      "subfigure",
+    );
+    expect(
+      placement(
+        "\\begin{figure}\n\\begin{subfigure}{0.48\\linewidth}\n\\end{subfigure}\n|\n\\end{figure}",
+      ),
+    ).toBe("subfigure");
+    expect(placement("\\begin{figure}\n|")).toBe("subfigure");
+    expect(placement("\\begin{figure}\n|old line|\n\\end{figure}")).toBe("subfigure");
+    expect(placement("\\begin{figure}\n\\end{center}\n|\n\\end{figure}")).toBe("subfigure");
+
+    const inSubfigure = planAt(
+      "\\begin{figure}\n\\begin{subfigure}{0.48\\linewidth}\n|\n\\end{subfigure}\n\\end{figure}",
+      [DROP_PNG],
+    );
+    expect(inSubfigure.tex?.placement).toBe("inline");
+    expect(inSubfigure.snippet).toBe("\\includegraphics{img/plot.png}");
+    expect(
+      placement("\\begin{figure}\n\\begin{minipage}{0.5\\linewidth}\n|\n\\end{minipage}"),
+    ).toBe("inline");
+    expect(placement("\\begin{figure}\n\\includegraphics{a.png}|\n\\end{figure}")).toBe("inline");
+
+    expect(placement("\\begin{figure}\n\\end{figure}\n|")).toBe("figure");
+    expect(placement("% \\begin{figure}\n|\n")).toBe("figure");
+    expect(placement("\\begin{figure}\n% \\end{figure}\n\\end{figure}\n|")).toBe("figure");
+    expect(placement("\\begin{table}\n\\end{table}\n|")).toBe("figure");
+
+    expect(placement("Use \\verb!\\begin{figure}! to float.\n|")).toBe("figure");
+    expect(placement("Use \\verb*+\\begin{figure}+ here.\n|")).toBe("figure");
+    expect(placement("\\begin{verbatim}\n\\begin{figure}\n\\end{verbatim}\n|")).toBe("figure");
+    expect(
+      placement(
+        "\\begin{figure}\n\\begin{lstlisting}\n\\end{figure}\n\\end{lstlisting}\n|\n\\end{figure}",
+      ),
+    ).toBe("subfigure");
+    expect(placement("\\begin{minted}{latex}\n\\begin{figure}\n|")).toBe("figure");
+  });
+
+  test("on a \\begin or \\end line of a figure, inserts on a new line before or after it", () => {
+    const figure = (first: string, last: string) =>
+      [
+        "\\begin{document}",
+        `  ${first}\\begin{figure}[htbp]${last}`,
+        "    \\includegraphics{img/old.png}",
+        "  \\end{figure}",
+        "\\end{document}",
+      ].join("\n");
+    const pastedFigure = (indent: string) => [
+      `${indent}\\begin{figure}[htbp]`,
+      `${indent}  \\centering`,
+      `${indent}  \\includegraphics[width=\\linewidth]{${PASTED}}`,
+      `${indent}  \\caption{}`,
+      `${indent}  \\label{fig:1}`,
+      `${indent}\\end{figure}`,
+    ];
+    const pastedSubfigure = (indent: string) => [
+      `${indent}\\begin{subfigure}[b]{0.48\\linewidth}`,
+      `${indent}  \\centering`,
+      `${indent}  \\includegraphics[width=\\linewidth]{${PASTED}}`,
+      `${indent}  \\caption{}`,
+      `${indent}  \\label{fig:1}`,
+      `${indent}\\end{subfigure}`,
+    ];
+    const expand = (marked: string) => insertAt(marked, [PASTE_PNG]).session.state.doc.toString();
+
+    const beforeBegin = [
+      "\\begin{document}",
+      ...pastedFigure("  "),
+      "  \\begin{figure}[htbp]",
+      "    \\includegraphics{img/old.png}",
+      "  \\end{figure}",
+      "\\end{document}",
+    ].join("\n");
+    expect(expand(figure("|", ""))).toBe(beforeBegin);
+    expect(expand(figure("", "").replace("  \\begin{figure}", "|  \\begin{figure}"))).toBe(
+      beforeBegin,
+    );
+
+    const afterBegin = [
+      "\\begin{document}",
+      "  \\begin{figure}[htbp]",
+      ...pastedSubfigure("    "),
+      "    \\includegraphics{img/old.png}",
+      "  \\end{figure}",
+      "\\end{document}",
+    ].join("\n");
+    expect(expand(figure("", "|"))).toBe(afterBegin);
+    expect(expand(figure("", "").replace("{figure}[htbp]", "{fig|ure}[htbp]"))).toBe(afterBegin);
+
+    expect(expand(figure("", "").replace("  \\end{figure}", "  |\\end{figure}"))).toBe(
+      [
+        "\\begin{document}",
+        "  \\begin{figure}[htbp]",
+        "    \\includegraphics{img/old.png}",
+        ...pastedSubfigure("    "),
+        "  \\end{figure}",
+        "\\end{document}",
+      ].join("\n"),
+    );
+    expect(
+      expand(
+        [
+          "  \\begin{figure}[htbp]",
+          "    \\includegraphics{img/old.png}",
+          "",
+          "  |\\end{figure}",
+        ].join("\n"),
+      ),
+    ).toBe(
+      [
+        "  \\begin{figure}[htbp]",
+        "    \\includegraphics{img/old.png}",
+        ...pastedSubfigure("    "),
+        "",
+        "  \\end{figure}",
+      ].join("\n"),
+    );
+    expect(expand("\\begin{figure*}\n|\\end{figure*}")).toBe(
+      ["\\begin{figure*}", ...pastedSubfigure("  "), "\\end{figure*}"].join("\n"),
+    );
+
+    expect(expand(figure("", "").replace("  \\end{figure}", "  \\end{figure} % done|"))).toBe(
+      [
+        "\\begin{document}",
+        "  \\begin{figure}[htbp]",
+        "    \\includegraphics{img/old.png}",
+        "  \\end{figure} % done",
+        ...pastedFigure("  "),
+        "\\end{document}",
+      ].join("\n"),
+    );
+
+    const afterBeginSession = insertAt(figure("", "|"), [PASTE_PNG]).session;
+    const captionPos =
+      afterBeginSession.state.doc.toString().indexOf("\\caption{}") + "\\caption{".length;
+    expect(afterBeginSession.state.selection.main.from).toBe(captionPos);
+  });
+});
+
 describe("insert image into .md", () => {
   test("computes relative paths across root, sibling, same-folder, nested, and custom image folders", () => {
     const root = planAt("|", [PASTE_PNG], {
@@ -459,7 +800,7 @@ describe("insert image into .md", () => {
       projectPaths: ["README.md"],
     });
     expect(root.targetType).toBe("md");
-    expect(root.placement).toBeNull();
+    expect(root.tex).toBeNull();
     expect(root.uploads).toEqual([
       {
         index: 0,

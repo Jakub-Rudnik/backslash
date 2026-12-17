@@ -171,7 +171,8 @@ async function handleIncomingFiles(
     session.inFlightPaths.add(upload.path);
     if (upload.label) session.inFlightLabels.add(upload.label);
   }
-  view.dispatch({ effects: addAnchor.of({ id: anchorId, from, to }) });
+  if (plan.tex?.figureLabel) session.inFlightLabels.add(plan.tex.figureLabel);
+  view.dispatch({ effects: addAnchor.of({ id: anchorId, from: plan.from, to: plan.to }) });
 
   try {
     const conversionErrors: string[] = [];
@@ -212,12 +213,12 @@ async function handleIncomingFiles(
     const template =
       plan.targetType === "md"
         ? buildMarkdownSnippet(succeeded, host.getFilePath())
-        : plan.placement
-          ? buildTexSnippet(succeeded, plan.placement)
+        : plan.tex
+          ? buildTexSnippet(succeeded, plan.tex)
           : null;
     if (!template) return;
 
-    if (plan.targetType === "md" || plan.placement === "figure") {
+    if (plan.targetType === "md" || plan.tex?.placement !== "inline") {
       if (view.state.selection.main.from === anchor.to && !view.state.selection.main.empty) {
         view.dispatch({ selection: EditorSelection.cursor(anchor.to) });
       }
@@ -236,6 +237,7 @@ async function handleIncomingFiles(
       session.inFlightPaths.delete(upload.path);
       if (upload.label) session.inFlightLabels.delete(upload.label);
     }
+    if (plan.tex?.figureLabel) session.inFlightLabels.delete(plan.tex.figureLabel);
     if (!session.destroyed && view.state.field(pendingImageAnchors).has(anchorId)) {
       view.dispatch({ effects: removeAnchor.of(anchorId) });
     }
