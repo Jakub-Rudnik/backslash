@@ -110,3 +110,4 @@ export {
 };
 export * from "./paths.ts";
 export * from "./api.ts";
+export * from "./preferences.ts";

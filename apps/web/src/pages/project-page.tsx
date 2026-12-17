@@ -48,6 +48,7 @@ import { useCompile } from "@/features/compile/use-compile";
 import { useProjectFiles } from "@/features/files/use-project-files";
 import { useSharedBuild } from "@/features/compile/use-shared-build";
 import { useUpload } from "@/features/files/use-upload";
+import { usePreferences } from "@/hooks/use-preferences";
 import { useTheme } from "@/hooks/use-theme";
 import { mod, useShortcut } from "@/hooks/use-shortcut";
 import { api, ApiError, pdfUrl } from "@/lib/api";
@@ -213,6 +214,7 @@ function ProjectEditor({
     );
   }
   const { theme } = useTheme();
+  const { preferences, update: updatePreferences } = usePreferences();
   const sidebar = useSidebar();
   const fileTreeRef = useRef<FileTreeHandle>(null);
   const fileTree = {
@@ -386,6 +388,11 @@ function ProjectEditor({
             },
           ]
         : []),
+      {
+        id: "toggle-preview-tabs",
+        title: preferences.previewTabs ? "Turn off preview tabs" : "Turn on preview tabs",
+        run: () => updatePreferences({ previewTabs: !preferences.previewTabs }),
+      },
       { id: "share", title: "Share", takesFocus: true, run: () => setShareOpen(true) },
     ];
   }
@@ -431,6 +438,8 @@ function ProjectEditor({
         readOnly={readOnly}
         awareness={session.provider.awareness}
         dark={theme === "dark"}
+        lineWrap={preferences.lineWrap}
+        onLineWrapChange={(lineWrap) => updatePreferences({ lineWrap })}
         onJumpToPdf={
           isTexFile(active.path) ? (line) => void jumpToPdf(active.path, line) : undefined
         }

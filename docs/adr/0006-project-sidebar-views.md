@@ -25,5 +25,5 @@ The file tree on the project page always takes space, which hurts on small scree
 ## Consequences
 
 - A new side feature is one more entry in the view list: no layout changes, no new breakpoints.
-- File tabs are left out on purpose. The URL hash still holds the one open file.
+- File tabs are left out on purpose. The URL hash still holds the one open file. (Tabs came later, see [ADR 0007](0007-file-tabs-and-synced-preferences.md).)
 - Compile errors don't get a view. They will get a panel under the PDF.

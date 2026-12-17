@@ -1,23 +1,31 @@
 import type { AccountUsage } from "@backslash/shared";
-import { DashboardSpeed01Icon, LockPasswordIcon, UserIcon } from "@hugeicons/core-free-icons";
+import {
+  DashboardSpeed01Icon,
+  LockPasswordIcon,
+  SourceCodeIcon,
+  UserIcon,
+} from "@hugeicons/core-free-icons";
 import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react";
 import { useQuery } from "@tanstack/react-query";
 import { useState, type FormEvent, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { Switch } from "@/components/ui/switch";
 import { formField, useAccount } from "@/features/auth/account";
 import { authClient } from "@/features/auth/auth-client";
 import { formatSize } from "@/features/files/mime";
+import { usePreferences } from "@/hooks/use-preferences";
 import { api } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { identityFor, initials } from "@/lib/user";
 
-type Section = "profile" | "security" | "usage";
+type Section = "profile" | "security" | "editor" | "usage";
 
 const SECTIONS: { id: Section; label: string; icon: IconSvgElement }[] = [
   { id: "profile", label: "Profile", icon: UserIcon },
   { id: "security", label: "Security", icon: LockPasswordIcon },
+  { id: "editor", label: "Editor", icon: SourceCodeIcon },
   { id: "usage", label: "Usage & limits", icon: DashboardSpeed01Icon },
 ];
 
@@ -251,6 +259,55 @@ function SecuritySection() {
   );
 }
 
+function SwitchRow({
+  label,
+  description,
+  checked,
+  onCheckedChange,
+}: {
+  label: string;
+  description: string;
+  checked: boolean;
+  onCheckedChange: (checked: boolean) => void;
+}) {
+  return (
+    <label className="flex cursor-pointer items-start justify-between gap-4 px-4 py-3">
+      <span className="space-y-0.5">
+        <span className="block text-sm font-medium">{label}</span>
+        <span className="block text-sm text-muted-foreground">{description}</span>
+      </span>
+      <Switch checked={checked} onCheckedChange={onCheckedChange} className="mt-0.5" />
+    </label>
+  );
+}
+
+function EditorSection() {
+  const { preferences, update } = usePreferences();
+
+  return (
+    <section className="space-y-4">
+      <SectionHeader
+        title="Editor"
+        description="These follow you to every device you sign in on."
+      />
+      <div className="divide-y rounded-2xl border">
+        <SwitchRow
+          label="Open files in preview tabs"
+          description="A file you open replaces the preview tab until you edit it or keep it open."
+          checked={preferences.previewTabs}
+          onCheckedChange={(previewTabs) => update({ previewTabs })}
+        />
+        <SwitchRow
+          label="Wrap lines"
+          description="Long lines continue on the next line instead of scrolling. Alt+Z toggles it."
+          checked={preferences.lineWrap}
+          onCheckedChange={(lineWrap) => update({ lineWrap })}
+        />
+      </div>
+    </section>
+  );
+}
+
 function Meter({
   label,
   used,
@@ -375,6 +432,7 @@ export function AccountDialog({
             <DialogDescription className="sr-only">Your account settings</DialogDescription>
             {section === "profile" && <ProfileSection />}
             {section === "security" && <SecuritySection />}
+            {section === "editor" && <EditorSection />}
             {section === "usage" && <UsageSection />}
           </div>
         </div>

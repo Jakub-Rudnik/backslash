@@ -37,6 +37,16 @@ _Avoid_: root file, entry point, main document
 The headings of a project's document, from parts down to subsubsections, in reading order: those in the main file and in the files it includes.
 _Avoid_: table of contents, TOC, structure
 
+### Editor
+
+**Tab**:
+A file a member has open in the editor; their tabs are private to them and kept on their device.
+_Avoid_: open file, editor tab
+
+**Preview tab**:
+A tab that the next file opened takes over, until the member edits the file or keeps the tab open; a member has at most one.
+_Avoid_: temporary tab, italic tab
+
 ### Compiling
 
 **Compile**:
@@ -97,6 +107,10 @@ _Avoid_: account, provider, login
 **Admin**:
 A user who manages the other users and sees server-wide statistics, but not project content.
 _Avoid_: superuser, moderator
+
+**Preference**:
+A choice a user makes about how the app looks and behaves for them, such as the theme or preview tabs; it follows them to every device.
+_Avoid_: user setting, option
 
 **Banned user**:
 A user an admin has blocked from signing in.

@@ -686,6 +686,34 @@ describe("account", () => {
       401,
     );
   });
+
+  test("preferences merge partial updates, are validated and stay private", async () => {
+    const me = await signUp("preferring");
+    const other = await signUp("other");
+    const get = (who: User | null) => request(who, { method: "GET", url: "/api/me/preferences" });
+    const patch = (who: User | null, payload: unknown) =>
+      request(who, { method: "PATCH", url: "/api/me/preferences", payload: payload as object });
+
+    expect((await get(me)).json()).toEqual({});
+    expect((await patch(me, { theme: "dark" })).json()).toEqual({ theme: "dark" });
+    expect((await patch(me, { lineWrap: false })).json()).toEqual({
+      theme: "dark",
+      lineWrap: false,
+    });
+    expect((await patch(me, { theme: "blue" })).statusCode).toBe(400);
+    expect((await patch(me, { previewTabs: "no" })).statusCode).toBe(400);
+    expect((await get(me)).json()).toEqual({ theme: "dark", lineWrap: false });
+    expect((await get(other)).json()).toEqual({});
+
+    await db
+      .update(user)
+      .set({ preferences: { theme: 3, hideReferenceHint: true } })
+      .where(eq(user.id, me.id));
+    expect((await get(me)).json()).toEqual({ hideReferenceHint: true });
+
+    expect((await get(null)).statusCode).toBe(401);
+    expect((await patch(null, { theme: "dark" })).statusCode).toBe(401);
+  });
 });
 
 describe("admin", () => {
