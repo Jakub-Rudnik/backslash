@@ -189,7 +189,23 @@
 .reader-content td {
   border: 1px solid var(--border);
   padding: 0.45rem 0.75rem;
+}
+
+.reader-content th:not([align]),
+.reader-content td:not([align]),
+.reader-content th[align="left"],
+.reader-content td[align="left"] {
   text-align: left;
+}
+
+.reader-content th[align="center"],
+.reader-content td[align="center"] {
+  text-align: center;
+}
+
+.reader-content th[align="right"],
+.reader-content td[align="right"] {
+  text-align: right;
 }
 
 .reader-content th {

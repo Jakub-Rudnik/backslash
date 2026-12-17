@@ -131,9 +131,16 @@ describe("renderMarkdown", () => {
     expect(out).toContain('<img src="img/diagram.png" width="320" alt="diagram">');
     expect(out).toContain('<input type="checkbox" disabled> raw');
 
-    const katexLink = html("$\\href{javascript:alert(1)}{click}$");
+    const katexLink = html(
+      [
+        "$\\href{javascript:alert(1)}{click}$",
+        '<code class="language-math math-inline">\\href{javascript:alert(1)}{x}</code>',
+        '<span class="math-inline">\\href{javascript:alert(1)}{y}</span>',
+      ].join("\n"),
+    );
     expect(katexLink).not.toContain("<a ");
     expect(katexLink).not.toContain('href="');
+    expect(katexLink).not.toContain("<script");
   });
 
   test("extracts headings in order with level, normalized text and line, ignoring code blocks", () => {
@@ -154,6 +161,8 @@ describe("renderMarkdown", () => {
         "",
         "### [Linked](https://example.com)   section",
         "",
+        "#### H<sub>2</sub>O chemistry",
+        "",
         "###### Deepest",
         "",
         "#   ",
@@ -164,7 +173,8 @@ describe("renderMarkdown", () => {
       { level: 1, title: "Title", line: 1 },
       { level: 2, title: "Bold and code heading", line: 5 },
       { level: 3, title: "Linked section", line: 14 },
-      { level: 6, title: "Deepest", line: 16 },
+      { level: 4, title: "H2O chemistry", line: 16 },
+      { level: 6, title: "Deepest", line: 18 },
     ]);
   });
 });

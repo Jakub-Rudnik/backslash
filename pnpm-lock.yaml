@@ -276,14 +276,14 @@ catalogs:
       specifier: ^2.3.7
       version: 2.3.7
     highlight.js:
-      specifier: ^11.13.0
-      version: 11.13.0
+      specifier: ~11.11.0
+      version: 11.11.2
     iovalkey:
       specifier: ^0.4.0
       version: 0.4.0
     katex:
-      specifier: ^0.19.1
-      version: 0.19.1
+      specifier: ^0.16.47
+      version: 0.16.47
     lowlight:
       specifier: ^3.3.0
       version: 3.3.0
@@ -565,18 +565,15 @@ importers:
       hast-util-sanitize:
         specifier: 'catalog:'
         version: 5.0.2
-      hast-util-to-html:
-        specifier: 'catalog:'
-        version: 9.0.7
       hast-util-to-jsx-runtime:
         specifier: 'catalog:'
         version: 2.3.7
       highlight.js:
         specifier: 'catalog:'
-        version: 11.13.0
+        version: 11.11.2
       katex:
         specifier: 'catalog:'
-        version: 0.19.1
+        version: 0.16.47
       lowlight:
         specifier: 'catalog:'
         version: 3.3.0
@@ -668,6 +665,9 @@ importers:
       '@vitejs/plugin-react':
         specifier: ^6.1.2
         version: 6.2.1(@voidzero-dev/vite-plus-core@1.4.0(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(typescript@7.0.2))
+      hast-util-to-html:
+        specifier: 'catalog:'
+        version: 9.0.7
       typescript:
         specifier: ~7.0.2
         version: 7.0.2
@@ -3010,10 +3010,6 @@ packages:
     resolution: {integrity: sha512-H+y0Jo/T1RZ9qPP4Eh1pkcQcLRglraJaSLoyOtHxu6AapkjWVCy2Sit1QQ4x3Dng8qDlSsZEet7g5Pq06MvTgw==}
     engines: {node: '>=20'}
 
-  commander@15.1.0:
-    resolution: {integrity: sha512-cgnQ88TRrWcC7pVq46RzJVRMktu3W2RcbnoidnfBsl1bmDCBwJS/udcIZpKoCrbAYYaCqsz1yZCVIgbIaU3ddQ==}
-    engines: {node: '>=22.12.0'}
-
   commander@8.3.0:
     resolution: {integrity: sha512-OkTL9umf+He2DZkUq8f8J9of7yL6RJKI24dVITBmNfZBmri9zYZQrKkuXiKhyfPSu8tUhnVBB1iKXevvnlR4Ww==}
     engines: {node: '>= 12'}
@@ -3460,10 +3456,6 @@ packages:
     resolution: {integrity: sha512-oaXMACAU0kzOMXBjWpNcX+vlwSBCIAiZ9BHa7gA15NOTtT2L/l8OSZDuqS2XppOhZBPJ7hm4o8ep2kyuip2uEQ==}
     engines: {node: '>=12.0.0'}
 
-  highlight.js@11.13.0:
-    resolution: {integrity: sha512-eyn4tCkC3kKevzvqd8cCxa2q32BRvWj9unB3+4X+2O1JYYuet+bOcKi5eSmnj/T4efffovvinVoYZa0qO/PgQw==}
-    engines: {node: '>=20.0.0'}
-
   html-void-elements@3.0.0:
     resolution: {integrity: sha512-bEqo66MRXsUGxWHV5IP0PUiAWwoEjba4VCzg0LjFJBpchPaTfyfCKTG6bc5F8ucKec3q5y6qOdGyYTSBEvhCrg==}
 
@@ -3629,10 +3621,6 @@ packages:
 
   katex@0.16.47:
     resolution: {integrity: sha512-Eeo8Ys1doU1z+x8AZsPpQu+p/QcZBI5PeOo7QGQdy2x2m0MU/hYagBbGOmXwr5KVbEfVuWv9LpnQWeehogurjg==}
-    hasBin: true
-
-  katex@0.19.1:
-    resolution: {integrity: sha512-jG8uKntjSEcm2EpQOh0XturpPuuC9r3Sq5HLHdsFdWZT27E672SF19QEi+of0/YeOy15lDgRhKvr5614uRrEfA==}
     hasBin: true
 
   kleur@3.0.3:
@@ -4036,6 +4024,7 @@ packages:
 
   node-abort-controller@3.1.1:
     resolution: {integrity: sha512-AGK2yQKIjRuqnc6VkX2Xj5d+QW8xZ87pa1UK6yA6ouUyuxfHuMP6umE5QK7UmTeOAymo+Zx1Fxiuw9rVx8taHQ==}
+    deprecated: This package is no longer needed on supported Node.js versions. Node.js 16+ includes AbortController and AbortSignal as built-in globals. All Node.js versions requiring this polyfill are end-of-life. Use the built-in globals instead.
 
   node-gyp-build-optional-packages@5.2.2:
     resolution: {integrity: sha512-s+w+rBWnpTMwSFbaE0UXsRlg7hU4FjekKU4eyAih5T8nJuNZT1nNsskXpxmeqSK9UzkBl6UgRlnKc8hz8IEqOw==}
@@ -6820,8 +6809,6 @@ snapshots:
 
   commander@14.0.3: {}
 
-  commander@15.1.0: {}
-
   commander@8.3.0: {}
 
   conf@10.2.0:
@@ -7305,8 +7292,6 @@ snapshots:
 
   highlight.js@11.11.2: {}
 
-  highlight.js@11.13.0: {}
-
   html-void-elements@3.0.0: {}
 
   human-signals@2.1.0: {}
@@ -7435,10 +7420,6 @@ snapshots:
   katex@0.16.47:
     dependencies:
       commander: 8.3.0
-
-  katex@0.19.1:
-    dependencies:
-      commander: 15.1.0
 
   kleur@3.0.3: {}
 

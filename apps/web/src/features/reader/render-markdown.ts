@@ -150,7 +150,7 @@ const processor = unified()
   .use(rehypeRaw)
   .use(rehypeSanitize, SANITIZE_SCHEMA)
   .use(rehypeFootnoteLinks)
-  .use(rehypeKatex, { strict: "ignore" })
+  .use(rehypeKatex, { strict: "ignore", trust: false, maxSize: 10 })
   .use(rehypeHighlight, {
     languages: { ...common, latex },
     aliases: { latex: ["tex"] },
@@ -161,7 +161,7 @@ export function renderMarkdown(source: string): RenderedMarkdown {
   const mdast = processor.parse(source);
   const headings: MarkdownHeading[] = [];
   visit(mdast, "heading", (node) => {
-    const title = toString(node).replace(/\s+/g, " ").trim();
+    const title = toString(node, { includeHtml: false }).replace(/\s+/g, " ").trim();
     if (!title) return;
     headings.push({
       level: node.depth,
