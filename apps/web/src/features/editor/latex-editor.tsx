@@ -7,11 +7,13 @@ import {
   completionKeymap,
 } from "@codemirror/autocomplete";
 import { defaultKeymap, indentWithTab, selectAll } from "@codemirror/commands";
+import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
 import {
   bracketMatching,
   defaultHighlightStyle,
   foldGutter,
   foldKeymap,
+  HighlightStyle,
   indentOnInput,
   syntaxHighlighting,
 } from "@codemirror/language";
@@ -42,6 +44,7 @@ import {
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { latex, latexLanguage } from "codemirror-lang-latex";
+import { tags } from "@lezer/highlight";
 import { yCollab, ySyncAnnotation, yUndoManagerKeymap } from "y-codemirror.next";
 import * as Y from "yjs";
 import { ContextMenu, ContextMenuContent, ContextMenuTrigger } from "@/components/ui/context-menu";
@@ -52,6 +55,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { useMediaQuery } from "@/hooks/use-media-query";
 import { fileCompletionSource, openInInsertedPathArgument } from "./file-completion";
+import { insertLink, toggleBold, toggleItalic } from "./markdown-format";
 import { insertNewline } from "./newline";
 import type { TabPosition } from "./tabs";
 import type { HocuspocusProvider } from "@hocuspocus/provider";
@@ -142,10 +146,31 @@ function cursorLine(view: EditorView) {
   return view.state.doc.lineAt(view.state.selection.main.head).number;
 }
 
+const markdownLightHighlightStyle = HighlightStyle.define(
+  [
+    { tag: tags.processingInstruction, color: "#708" },
+    { tag: tags.monospace, color: "#164" },
+    { tag: tags.quote, color: "#555" },
+  ],
+  { scope: markdownLanguage },
+);
+
+const markdownDarkHighlightStyle = HighlightStyle.define(
+  [
+    { tag: tags.monospace, color: "#d19a66" },
+    { tag: tags.quote, color: "#abb2bf", fontStyle: "italic" },
+  ],
+  { scope: markdownLanguage },
+);
+
 function themeExtensions(dark: boolean) {
   return dark
-    ? [EditorView.theme({}, { dark: true }), syntaxHighlighting(oneDarkHighlightStyle)]
-    : [];
+    ? [
+        EditorView.theme({}, { dark: true }),
+        syntaxHighlighting(oneDarkHighlightStyle),
+        syntaxHighlighting(markdownDarkHighlightStyle),
+      ]
+    : [syntaxHighlighting(markdownLightHighlightStyle), syntaxHighlighting(defaultHighlightStyle)];
 }
 
 function lineWrapExtension(on: boolean) {
@@ -161,7 +186,6 @@ const setup = [
   dropCursor(),
   EditorState.allowMultipleSelections.of(true),
   indentOnInput(),
-  syntaxHighlighting(defaultHighlightStyle, { fallback: true }),
   bracketMatching(),
   closeBrackets(),
   autocompletion(),
@@ -208,10 +232,22 @@ function ownsCursor(awareness: LatexEditorProps["awareness"], ytext: Y.Text) {
 }
 
 const LATEX_EXTENSIONS = /\.(tex|sty|cls|ltx|dtx|bbx|cbx)$/;
+const MARKDOWN_EXTENSION = /\.md$/;
+
+const markdownFormatting = Prec.high(
+  keymap.of([
+    { key: "Mod-b", run: toggleBold },
+    { key: "Mod-i", run: toggleItalic },
+    { key: "Mod-k", run: insertLink },
+  ]),
+);
 
 type FileList = { paths: readonly string[]; current: string };
 
 function languageFor(files: FileList) {
+  if (MARKDOWN_EXTENSION.test(files.current)) {
+    return [markdown({ base: markdownLanguage, addKeymap: false }), markdownFormatting];
+  }
   if (!LATEX_EXTENSIONS.test(files.current)) return [];
   const source = fileCompletionSource(
     () => files.paths,
