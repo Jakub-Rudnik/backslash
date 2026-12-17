@@ -148,3 +148,7 @@
     color-scheme: dark;
   }
 }
+
+body:has([data-separator="active"]) iframe {
+  pointer-events: none;
+}

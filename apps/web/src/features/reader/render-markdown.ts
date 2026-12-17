@@ -166,7 +166,7 @@ const processor = unified()
     plainText: ["math", "text", "txt", "plain"],
   });
 
-function isExternalUrl(value: string): boolean {
+export function isExternalUrl(value: string): boolean {
   return SCHEME_PATTERN.test(value) || value.startsWith("//");
 }
 

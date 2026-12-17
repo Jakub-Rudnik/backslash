@@ -1,10 +1,12 @@
 import * as Y from "yjs";
+import * as z from "zod";
 import type { ProjectType } from "./api.ts";
 import { BlobHash, DEFAULT_SOURCE, DOC_BUILD_FIELD, MAX_FILES, SharedBuild } from "./index.ts";
 import {
   FilePath,
   findPathConflict,
   isMarkdownFile,
+  isStyleSheetFile,
   isTexFile,
   resolvePathConflicts,
 } from "./paths.ts";
@@ -14,6 +16,8 @@ const DOC_PROJECT_FIELD = "project";
 const DOC_FOLDERS_FIELD = "folders";
 const LEGACY_TEXT_FIELD = "source";
 const DEFAULT_IMAGE_FOLDER = "img";
+const BuiltInStyle = z.enum(["default", "serif", "compact"]);
+type BuiltInStyle = z.infer<typeof BuiltInStyle>;
 const DEFAULT_MAIN_FILE: Record<ProjectType, string> = { latex: "main.tex", markdown: "README.md" };
 const IS_MAIN_FILE: Record<ProjectType, (path: string) => boolean> = {
   latex: isTexFile,
@@ -277,6 +281,26 @@ function setImageFolder(doc: Y.Doc, dir: string) {
   projectMap(doc).set("imageFolder", dir);
 }
 
+function getBuiltInStyle(doc: Y.Doc): BuiltInStyle {
+  const style = BuiltInStyle.safeParse(projectMap(doc).get("style"));
+  return style.success ? style.data : "default";
+}
+
+function setBuiltInStyle(doc: Y.Doc, style: BuiltInStyle) {
+  projectMap(doc).set("style", style);
+}
+
+function getStyleSheet(doc: Y.Doc, files: DocFile[] = listFiles(doc)): DocTextFile | null {
+  const id = projectMap(doc).get("styleSheetId");
+  const file = files.find((f) => f.id === id);
+  return file?.kind === "text" && isStyleSheetFile(file.path) ? file : null;
+}
+
+function setStyleSheet(doc: Y.Doc, id: string | null) {
+  if (id === null) projectMap(doc).delete("styleSheetId");
+  else projectMap(doc).set("styleSheetId", id);
+}
+
 function seedProject(doc: Y.Doc, type: ProjectType, defaultSource = DEFAULT_SOURCE[type]): boolean {
   if (filesMap(doc).size > 0) return false;
   const legacy = doc.getText(LEGACY_TEXT_FIELD);
@@ -314,6 +338,7 @@ function writeBuild(doc: Y.Doc, build: SharedBuild) {
 }
 
 export {
+  BuiltInStyle,
   canBeMainFile,
   createBlobFile,
   createFile,
@@ -326,8 +351,10 @@ export {
   DOC_PROJECT_FIELD,
   filesMap,
   foldersMap,
+  getBuiltInStyle,
   getImageFolder,
   getMainFile,
+  getStyleSheet,
   isFileTreeChange,
   LEGACY_TEXT_FIELD,
   listFiles,
@@ -340,8 +367,10 @@ export {
   renameFolder,
   replaceFile,
   seedProject,
+  setBuiltInStyle,
   setImageFolder,
   setMainFile,
+  setStyleSheet,
   upsertFile,
   validateFolderPath,
   validateFolderRename,

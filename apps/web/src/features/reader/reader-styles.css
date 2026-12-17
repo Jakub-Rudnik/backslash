@@ -1,0 +1,89 @@
+.reader-content[data-style="serif"] {
+  --reader-width: 40rem;
+  font-family:
+    Charter, "Bitstream Charter", "Sitka Text", Cambria, "Iowan Old Style", "Palatino Linotype",
+    Georgia, serif;
+  font-size: 1.0625rem;
+  line-height: 1.75;
+}
+
+.reader-content[data-style="serif"] :is(h1, h2, h3, h4, h5, h6) {
+  font-weight: 700;
+  letter-spacing: 0;
+}
+
+.reader-content[data-style="serif"] :is(h1, h2) {
+  border-bottom: 0;
+  padding-bottom: 0;
+}
+
+.reader-content[data-style="serif"] h1 {
+  font-size: 2rem;
+  text-align: center;
+  margin-bottom: 1em;
+}
+
+.reader-content[data-style="serif"] h2 {
+  font-size: 1.45rem;
+}
+
+.reader-content[data-style="serif"] :is(p, li) {
+  text-align: justify;
+}
+
+.reader-content[data-style="serif"] blockquote {
+  font-style: italic;
+}
+
+.reader-content[data-style="serif"] table {
+  font-size: 0.95rem;
+}
+
+.reader-content[data-style="compact"] {
+  --reader-width: 56rem;
+  --reader-padding: 1.25rem 1rem;
+  font-size: 0.8125rem;
+  line-height: 1.5;
+}
+
+.reader-content[data-style="compact"] :is(h1, h2, h3, h4, h5, h6) {
+  margin-top: 1.1em;
+  margin-bottom: 0.4em;
+}
+
+.reader-content[data-style="compact"] h1 {
+  font-size: 1.5rem;
+}
+
+.reader-content[data-style="compact"] h2 {
+  font-size: 1.2rem;
+}
+
+.reader-content[data-style="compact"] h3 {
+  font-size: 1rem;
+}
+
+.reader-content[data-style="compact"] :is(p, ul, ol, pre, blockquote, details) {
+  margin-top: 0.55em;
+  margin-bottom: 0.55em;
+}
+
+.reader-content[data-style="compact"] li {
+  margin: 0.1em 0;
+}
+
+.reader-content[data-style="compact"] pre {
+  padding: 0.6rem 0.75rem;
+}
+
+.reader-content[data-style="compact"] pre code {
+  font-size: 0.78rem;
+}
+
+.reader-content[data-style="compact"] table {
+  font-size: 0.8rem;
+}
+
+.reader-content[data-style="compact"] :is(th, td) {
+  padding: 0.3rem 0.55rem;
+}

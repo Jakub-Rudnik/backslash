@@ -1,17 +1,15 @@
-import type { DocFile } from "@backslash/shared/doc";
 import { Image01Icon, ImageNotFound01Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import type { Root } from "hast";
+import type { BuiltInStyle } from "@backslash/shared/doc";
 import { toJsxRuntime, type Components } from "hast-util-to-jsx-runtime";
-import "katex/dist/katex.min.css";
 import { createContext, useContext, useMemo, useState, type ComponentPropsWithoutRef } from "react";
 import { Fragment, jsx, jsxs } from "react/jsx-runtime";
-import { blobKey, imageMimeType, type ImageBlobState } from "@/features/reader/reader-images";
-import "@/features/reader/reader.css";
+import { imageMimeType, type ImageBlobState } from "@/features/reader/reader-images";
+import { blobKey, type ReaderFile } from "@/features/reader/reader-messages";
 
 interface ReaderContextValue {
-  projectId: string;
-  filesByPath: Map<string, DocFile>;
+  filesByPath: Map<string, ReaderFile>;
   images: Map<string, ImageBlobState>;
   onOpenFile: (fileId: string) => void;
 }
@@ -28,11 +26,10 @@ interface ReaderLinkProps extends ComponentPropsWithoutRef<"a"> {
 
 interface ReaderContentProps extends ReaderContextValue {
   tree: Root;
-  className: string;
+  readerStyle: BuiltInStyle;
 }
 
 const ReaderContext = createContext<ReaderContextValue>({
-  projectId: "",
   filesByPath: new Map(),
   images: new Map(),
   onOpenFile: () => {},
@@ -65,11 +62,7 @@ function ImagePlaceholder({
       role={loading ? "status" : "img"}
       aria-label={accessibleLabel}
     >
-      <HugeiconsIcon
-        icon={loading ? Image01Icon : ImageNotFound01Icon}
-        className="size-4 shrink-0"
-        aria-hidden="true"
-      />
+      <HugeiconsIcon icon={loading ? Image01Icon : ImageNotFound01Icon} aria-hidden="true" />
       <span className="reader-image-placeholder-text">
         <span>
           {loading ? "Loading image" : "Missing image"}
@@ -90,7 +83,7 @@ function ReaderImage({
   alt,
   ...props
 }: ReaderImgProps) {
-  const { projectId, filesByPath, images } = useContext(ReaderContext);
+  const { filesByPath, images } = useContext(ReaderContext);
   const [failedSrc, setFailedSrc] = useState<string | null>(null);
 
   if (kind === "external" && src) {
@@ -106,7 +99,7 @@ function ReaderImage({
     if (!file || file.kind !== "blob" || !mime) {
       return <ImagePlaceholder alt={alt} path={readerPath} />;
     }
-    const state = images.get(blobKey(projectId, file.hash, mime));
+    const state = images.get(blobKey(file.hash, mime));
     if (!state || state.status === "loading") {
       return <ImagePlaceholder alt={alt} path={readerPath} loading />;
     }
@@ -196,15 +189,14 @@ const COMPONENTS: Partial<Components> = {
 
 export function ReaderContent({
   tree,
-  className,
-  projectId,
+  readerStyle,
   filesByPath,
   images,
   onOpenFile,
 }: ReaderContentProps) {
   const value = useMemo<ReaderContextValue>(
-    () => ({ projectId, filesByPath, images, onOpenFile }),
-    [projectId, filesByPath, images, onOpenFile],
+    () => ({ filesByPath, images, onOpenFile }),
+    [filesByPath, images, onOpenFile],
   );
   const content = useMemo(
     () => toJsxRuntime(tree, { Fragment, jsx, jsxs, components: COMPONENTS }),
@@ -212,7 +204,9 @@ export function ReaderContent({
   );
   return (
     <ReaderContext.Provider value={value}>
-      <article className={className}>{content}</article>
+      <article className="reader-content" data-style={readerStyle}>
+        {content}
+      </article>
     </ReaderContext.Provider>
   );
 }

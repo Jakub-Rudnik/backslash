@@ -77,6 +77,10 @@ function isMarkdownFile(path: string) {
   return path.endsWith(".md");
 }
 
+function isStyleSheetFile(path: string) {
+  return path.endsWith(".css");
+}
+
 function extension(path: string) {
   const name = path.slice(path.lastIndexOf("/") + 1);
   const dot = name.lastIndexOf(".");
@@ -86,7 +90,7 @@ function extension(path: string) {
 const TEXT_EXTENSIONS = new Set([
   ...["tex", "ltx", "sty", "cls", "clo", "dtx", "ins", "def", "cfg", "fd"],
   ...["bib", "bst", "bbx", "cbx", "lbx", "dbx"],
-  ...["txt", "md", "csv", "tsv", "dat", "tikz", "pgf", "lua", "asy", "gnuplot"],
+  ...["txt", "md", "css", "csv", "tsv", "dat", "tikz", "pgf", "lua", "asy", "gnuplot"],
 ]);
 
 function isTextPath(path: string) {
@@ -133,6 +137,7 @@ export {
   FilePath,
   findPathConflict,
   isMarkdownFile,
+  isStyleSheetFile,
   isTexFile,
   isTextPath,
   MAX_PATH_LENGTH,
