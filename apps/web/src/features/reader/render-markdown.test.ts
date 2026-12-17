@@ -1,8 +1,9 @@
 import { toHtml } from "hast-util-to-html";
 import { describe, expect, test } from "vite-plus/test";
-import { renderMarkdown } from "./render-markdown";
+import { renderMarkdown, resolveProjectPath, type RenderMarkdownOptions } from "./render-markdown";
 
-const html = (source: string) => toHtml(renderMarkdown(source).tree);
+const html = (source: string, options?: RenderMarkdownOptions) =>
+  toHtml(renderMarkdown(source, options).tree);
 
 describe("renderMarkdown", () => {
   test("renders GFM tables, task lists, strikethrough and autolinks", () => {
@@ -27,7 +28,9 @@ describe("renderMarkdown", () => {
     expect(out).toContain('<input type="checkbox" disabled> todo');
     expect(out).toContain('<input type="checkbox" checked disabled> done');
     expect(out).toContain("<del>old</del>");
-    expect(out).toContain('<a href="https://example.com">https://example.com</a>');
+    expect(out).toContain(
+      '<a href="https://example.com" data-reader-link="external" rel="noopener noreferrer" target="_blank">https://example.com</a>',
+    );
   });
 
   test("renders inline and display math with KaTeX without mangling angle brackets or ampersands", () => {
@@ -128,7 +131,9 @@ describe("renderMarkdown", () => {
     expect(out).toContain("x<sup>2</sup>");
     expect(out).toContain("<br>");
     expect(out).toContain("<kbd>Ctrl</kbd>");
-    expect(out).toContain('<img src="img/diagram.png" width="320" alt="diagram">');
+    expect(out).toContain(
+      '<img src="img/diagram.png" width="320" alt="diagram" data-reader-image="project" data-reader-path="img/diagram.png">',
+    );
     expect(out).toContain('<input type="checkbox" disabled> raw');
 
     const katexLink = html(
@@ -176,5 +181,133 @@ describe("renderMarkdown", () => {
       { level: 4, title: "H2O chemistry", line: 16 },
       { level: 6, title: "Deepest", line: 18 },
     ]);
+  });
+
+  test("resolves relative, root-relative, encoded and query/hash project paths and rejects escapes", () => {
+    expect(resolveProjectPath("img/a.png", "README.md")).toBe("img/a.png");
+    expect(resolveProjectPath("./img/a.png", "README.md")).toBe("img/a.png");
+    expect(resolveProjectPath("./a.png", "notes/x.md")).toBe("notes/a.png");
+    expect(resolveProjectPath("../img/a.png", "notes/x.md")).toBe("img/a.png");
+    expect(resolveProjectPath("../../img/a.png", "a/b/c.md")).toBe("img/a.png");
+    expect(resolveProjectPath("/img/a.png", "notes/x.md")).toBe("img/a.png");
+    expect(resolveProjectPath("img/my%20image.png", "README.md")).toBe("img/my image.png");
+    expect(resolveProjectPath("img/a.png?v=2#top", "README.md")).toBe("img/a.png");
+    expect(resolveProjectPath("notes/x.md#intro", "README.md")).toBe("notes/x.md");
+
+    expect(resolveProjectPath("../../outside.png", "notes/x.md")).toBeNull();
+    expect(resolveProjectPath("../outside.png", "README.md")).toBeNull();
+    expect(resolveProjectPath("/../outside.png", "notes/x.md")).toBeNull();
+    expect(resolveProjectPath("img/%2e%2e/%2e%2e/outside.png", "README.md")).toBeNull();
+    expect(resolveProjectPath("img/%2fbad.png", "README.md")).toBeNull();
+    expect(resolveProjectPath("notes/", "README.md")).toBeNull();
+    expect(resolveProjectPath(".", "notes/x.md")).toBeNull();
+    expect(resolveProjectPath("..", "notes/sub/x.md")).toBeNull();
+    expect(resolveProjectPath("#section", "README.md")).toBeNull();
+    expect(resolveProjectPath("https://example.com/a.png", "README.md")).toBeNull();
+    expect(resolveProjectPath("//cdn.example.com/a.png", "README.md")).toBeNull();
+    expect(resolveProjectPath("mailto:user@example.com", "README.md")).toBeNull();
+  });
+
+  test("classifies project, missing and external images in HAST and collects project image paths", () => {
+    const projectPaths = ["README.md", "notes/x.md", "img/a.png", "img/my image.png"];
+    const result = renderMarkdown(
+      [
+        "![rel](../img/a.png)",
+        "![root](/img/a.png)",
+        "![encoded](../img/my%20image.png?raw=1#pic)",
+        '<img src="../img/a.png" width="240" alt="sized">',
+        "![missing](../img/missing.png)",
+        "![escape](../../outside.png)",
+        "![ext](https://example.com/logo.png)",
+        "![proto](//cdn.example.com/banner.png)",
+        '<img src="javascript:alert(1)" data-reader-image="project" data-reader-path="img/a.png" alt="spoof">',
+      ].join("\n\n"),
+      { filePath: "notes/x.md", projectPaths },
+    );
+    const out = toHtml(result.tree);
+
+    expect(result.imagePaths).toEqual(["img/a.png", "img/my image.png"]);
+    expect(out).toContain(
+      '<img src="img/a.png" alt="rel" data-reader-image="project" data-reader-path="img/a.png">',
+    );
+    expect(out).toContain(
+      '<img src="img/a.png" alt="root" data-reader-image="project" data-reader-path="img/a.png">',
+    );
+    expect(out).toContain(
+      '<img src="img/my image.png" alt="encoded" data-reader-image="project" data-reader-path="img/my image.png">',
+    );
+    expect(out).toContain(
+      '<img src="img/a.png" width="240" alt="sized" data-reader-image="project" data-reader-path="img/a.png">',
+    );
+    expect(out).toContain(
+      '<img alt="missing" data-reader-image="missing" data-reader-path="img/missing.png">',
+    );
+    expect(out).toContain(
+      '<img alt="escape" data-reader-image="missing" data-reader-path="../../outside.png">',
+    );
+    expect(out).toContain(
+      '<img src="https://example.com/logo.png" alt="ext" data-reader-image="external">',
+    );
+    expect(out).toContain(
+      '<img src="//cdn.example.com/banner.png" alt="proto" data-reader-image="external">',
+    );
+    expect(out).toContain('<img alt="spoof" data-reader-image="missing">');
+    expect(out).not.toContain("javascript:");
+  });
+
+  test("classifies internal markdown links, missing links, anchors, footnotes and external links", () => {
+    const projectPaths = ["README.md", "notes/x.md", "notes/my note.md", "img/a.png"];
+    const out = html(
+      [
+        "[home](../README.md)",
+        "[sibling](./my%20note.md#top)",
+        "[root](/README.md)",
+        "[missing](./missing.md)",
+        "[escape](../../outside.md)",
+        "[image](../img/a.png)",
+        "[anchor](#details)",
+        "[web](https://example.com/docs)",
+        "[plain](http://example.com)",
+        "[mail](mailto:hi@example.com)",
+        '<a href="../README.md" data-reader-link="external" target="_blank">spoof</a>',
+        "Claim[^1].",
+        "",
+        "[^1]: Footnote.",
+      ].join("\n\n"),
+      { filePath: "notes/x.md", projectPaths },
+    );
+
+    expect(out).toContain(
+      '<a href="README.md" data-reader-path="README.md" data-reader-link="markdown">home</a>',
+    );
+    expect(out).toContain(
+      '<a href="notes/my note.md" data-reader-path="notes/my note.md" data-reader-link="markdown">sibling</a>',
+    );
+    expect(out).toContain(
+      '<a href="README.md" data-reader-path="README.md" data-reader-link="markdown">root</a>',
+    );
+    expect(out).toContain(
+      '<a data-reader-path="notes/missing.md" data-reader-link="missing">missing</a>',
+    );
+    expect(out).toContain('<a data-reader-link="unresolved">escape</a>');
+    expect(out).toContain(
+      '<a data-reader-link="unresolved" data-reader-path="img/a.png">image</a>',
+    );
+    expect(out).toContain('<a href="#details" data-reader-link="anchor">anchor</a>');
+    expect(out).toContain(
+      '<a href="https://example.com/docs" data-reader-link="external" rel="noopener noreferrer" target="_blank">web</a>',
+    );
+    expect(out).toContain(
+      '<a href="http://example.com" data-reader-link="external" rel="noopener noreferrer" target="_blank">plain</a>',
+    );
+    expect(out).toContain(
+      '<a href="mailto:hi@example.com" data-reader-link="external" rel="noopener noreferrer">mail</a>',
+    );
+    expect(out).toContain(
+      '<a href="README.md" data-reader-path="README.md" data-reader-link="markdown">spoof</a>',
+    );
+    expect(out).toContain('href="#user-content-fn-1"');
+    expect(out).toContain('href="#user-content-fnref-1"');
+    expect(out).not.toContain('href="#user-content-fn-1" target="_blank"');
   });
 });

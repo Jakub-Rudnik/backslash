@@ -69,6 +69,12 @@
   opacity: 0.85;
 }
 
+.reader-content .reader-missing-link {
+  color: var(--muted-foreground);
+  text-decoration: underline dotted;
+  text-underline-offset: 0.2em;
+}
+
 .reader-content strong {
   font-weight: 600;
 }
@@ -262,6 +268,41 @@
   max-width: 100%;
   height: auto;
   border-radius: 0.375rem;
+}
+
+.reader-content .reader-image-placeholder {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  max-width: 100%;
+  padding: 0.5rem 0.75rem;
+  border: 1px dashed var(--border);
+  border-radius: 0.375rem;
+  background: var(--muted);
+  color: var(--muted-foreground);
+  font-size: 0.8125rem;
+  line-height: 1.4;
+  vertical-align: middle;
+}
+
+.reader-content .reader-image-loading {
+  border-style: solid;
+}
+
+.reader-content .reader-image-placeholder-text {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.25rem 0.45rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.reader-content .reader-image-placeholder-path {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.75rem;
+  opacity: 0.85;
+  overflow-wrap: anywhere;
 }
 
 .reader-content .katex-display {
