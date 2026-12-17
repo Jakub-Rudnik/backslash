@@ -21,7 +21,7 @@ import { CompileStatus } from "@/features/compile/compile-status";
 import { BlobViewer } from "@/features/files/blob-viewer";
 import { FileDropZone } from "@/features/files/file-drop-zone";
 import type { FileTreeHandle } from "@/features/files/file-tree";
-import { LatexEditor, type Reveal } from "@/features/editor/latex-editor";
+import { LatexEditor, type EditorImageUpload, type Reveal } from "@/features/editor/latex-editor";
 import { PdfViewer, type PdfHighlight, type PdfPoint } from "@/features/compile/pdf-viewer";
 import { useSynctex } from "@/features/compile/use-synctex";
 import { FullPageMessage } from "@/features/auth/require-auth";
@@ -218,6 +218,19 @@ function ProjectEditor({
   const [syncError, setSyncError] = useState<Error | null>(null);
   const mainFile = project.files.find((f) => f.id === project.mainId) ?? null;
   const filePaths = useMemo(() => project.files.map((f) => f.path), [project.files]);
+  const imageUpload = useMemo<EditorImageUpload>(
+    () => ({
+      projectId,
+      project,
+      getProjectPaths: () => project.current().map((f) => f.path),
+      getProjectFolders: () => project.currentFolders(),
+      getProjectTexSources: () =>
+        project
+          .current()
+          .flatMap((f) => (f.kind === "text" && isTexFile(f.path) ? [f.text.toJSON()] : [])),
+    }),
+    [projectId, project],
+  );
   const upload = useUpload(projectId, project, (id) => openFile(id));
 
   const fileBase = name.replace(/[^\w.-]+/g, "-") || "project";
@@ -520,6 +533,7 @@ function ProjectEditor({
             ytext={file.text}
             path={file.path}
             files={filePaths}
+            imageUpload={imageUpload}
             reveal={reveal?.fileId === file.id ? reveal : null}
             readOnly={readOnly}
             awareness={session.provider.awareness}

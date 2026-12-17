@@ -55,8 +55,15 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { useMediaQuery } from "@/hooks/use-media-query";
 import { fileCompletionSource, openInInsertedPathArgument } from "./file-completion";
+import { imageTargetType } from "./insert-image";
+import {
+  imageDropAttribute,
+  imageInsertExtension,
+  type ImageInsertHost,
+} from "./insert-image-extension";
 import { insertLink, toggleBold, toggleItalic } from "./markdown-format";
 import { insertNewline } from "./newline";
+import type { UploadTarget } from "@/features/files/upload";
 import type { TabPosition } from "./tabs";
 import type { HocuspocusProvider } from "@hocuspocus/provider";
 
@@ -65,10 +72,20 @@ export type Reveal = {
   key: number;
 };
 
+export interface EditorImageUpload {
+  projectId: string;
+  project: UploadTarget;
+  getProjectPaths: () => readonly string[];
+  getProjectFolders: () => readonly string[];
+  getProjectTexSources: () => readonly string[];
+  getImageFolder?: () => string;
+}
+
 type LatexEditorProps = {
   ytext: Y.Text;
   path: string;
   files: readonly string[];
+  imageUpload?: EditorImageUpload;
   reveal?: Reveal | null;
   readOnly?: boolean;
   awareness: HocuspocusProvider["awareness"];
@@ -264,6 +281,7 @@ export function LatexEditor({
   ytext,
   path,
   files,
+  imageUpload,
   reveal,
   readOnly = false,
   awareness,
@@ -286,7 +304,9 @@ export function LatexEditor({
   const themeCompartment = useRef(new Compartment());
   const darkRef = useRef(dark);
   const languageCompartment = useRef(new Compartment());
+  const imageDropCompartment = useRef(new Compartment());
   const fileListRef = useRef<FileList>({ paths: files, current: path });
+  const imageUploadRef = useRef(imageUpload);
   const readOnlyCompartment = useRef(new Compartment());
   const readOnlyRef = useRef(readOnly);
   const lineWrapCompartment = useRef(new Compartment());
@@ -323,6 +343,18 @@ export function LatexEditor({
         extensions: [
           setup,
           languageCompartment.current.of(languageFor(fileListRef.current)),
+          imageDropCompartment.current.of(
+            imageDropAttribute(
+              !readOnlyRef.current &&
+                !!imageUploadRef.current &&
+                imageTargetType(fileListRef.current.current) !== null,
+            ),
+          ),
+          imageInsertExtension((): ImageInsertHost | null =>
+            imageUploadRef.current
+              ? { ...imageUploadRef.current, getFilePath: () => fileListRef.current.current }
+              : null,
+          ),
           readOnlyCompartment.current.of(EditorState.readOnly.of(readOnlyRef.current)),
           lineWrapCompartment.current.of(lineWrapExtension(lineWrapRef.current)),
           keymap.of([
@@ -382,6 +414,15 @@ export function LatexEditor({
       effects: readOnlyCompartment.current.reconfigure(EditorState.readOnly.of(readOnly)),
     });
   }, [readOnly]);
+
+  useEffect(() => {
+    imageUploadRef.current = imageUpload;
+    viewRef.current?.dispatch({
+      effects: imageDropCompartment.current.reconfigure(
+        imageDropAttribute(!readOnly && !!imageUpload && imageTargetType(path) !== null),
+      ),
+    });
+  }, [readOnly, path, imageUpload]);
 
   useEffect(() => {
     fileListRef.current.paths = files;
