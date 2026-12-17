@@ -7,15 +7,13 @@ import {
   Copy01Icon,
   Delete02Icon,
   Download04Icon,
-  File01Icon,
   FileAddIcon,
+  FileViewIcon,
   Folder01Icon,
   FolderAddIcon,
   FolderMoveToIcon,
-  Image01Icon,
   Loading03Icon,
   MoreHorizontalIcon,
-  Pdf01Icon,
   PencilEdit01Icon,
   StarIcon,
   Upload04Icon,
@@ -60,7 +58,7 @@ import type { ProjectFiles } from "@/features/files/use-project-files";
 import type { useUpload } from "@/features/files/use-upload";
 import { downloadFile, downloadZip } from "@/features/files/download";
 import { carriesFiles, isOwnDrag, startFileDrag } from "@/features/files/file-drag";
-import { previewType } from "@/features/files/mime";
+import { fileIcon } from "@/features/files/mime";
 import { fromFileList } from "@/features/files/upload-sources";
 import { usePreferences } from "@/hooks/use-preferences";
 
@@ -71,7 +69,7 @@ type FileTreeProps = {
   readOnly?: boolean;
   activeId: string | null;
   peers: Peer[];
-  onOpen: (id: string) => void;
+  onOpen: (id: string, keep?: boolean) => void;
   className?: string;
   ref?: Ref<FileTreeHandle>;
 };
@@ -79,6 +77,7 @@ type FileTreeProps = {
 export interface FileTreeHandle {
   startCreate: (kind: "create" | "create-folder") => void;
   pickFiles: () => void;
+  reveal: (id: string) => void;
 }
 
 export const FILE_TREE_DROP = "[data-file-tree-drop]";
@@ -219,13 +218,6 @@ function RowMenu({ children }: { children: ReactNode }) {
   );
 }
 
-function fileIcon(file: DocFile) {
-  if (file.kind === "text") return File01Icon;
-  const type = previewType(file.path);
-  if (type === "application/pdf") return Pdf01Icon;
-  return type ? Image01Icon : File01Icon;
-}
-
 const baseName = (path: string) => path.slice(path.lastIndexOf("/") + 1);
 
 function freePath(dir: string, name: string, taken: ReadonlySet<string>) {
@@ -279,6 +271,7 @@ export function FileTree({
   const [menuOpen, setMenuOpen] = useState(false);
   const [menuTarget, setMenuTarget] = useState<MenuTarget>({ kind: "root" });
   const fileInput = useRef<HTMLInputElement>(null);
+  const rootRef = useRef<HTMLDivElement>(null);
   const uploadDir = useRef("");
   const [editingState, setEditing] = useState<Editing | null>(null);
   const [deletingState, setDeleting] = useState<Entry[] | null>(null);
@@ -318,7 +311,20 @@ export function FileTree({
   useImperativeHandle(ref, () => ({
     startCreate: (kind) => startCreate(kind, ""),
     pickFiles: () => pickFiles(""),
+    reveal,
   }));
+
+  function reveal(id: string) {
+    const file = project.files.find((f) => f.id === id);
+    if (!file) return;
+    setCollapsed((prev) => new Set([...prev].filter((dir) => !isInFolder(file.path, dir))));
+    pick(file.path);
+    requestAnimationFrame(() =>
+      rootRef.current
+        ?.querySelector(`[data-entry="${CSS.escape(file.path)}"]`)
+        ?.scrollIntoView({ block: "nearest" }),
+    );
+  }
 
   function pick(path: string, id = activeId) {
     setPicked({ path, activeId: id });
@@ -594,7 +600,7 @@ export function FileTree({
           editing.kind === "create"
             ? attempt(
                 () => project.validatePath(path),
-                () => onOpen(project.create(path)),
+                () => onOpen(project.create(path), true),
               )
             : attempt(
                 () => project.validateFolderPath(path),
@@ -628,9 +634,27 @@ export function FileTree({
     );
   }
 
+  function renderOpen(item: Entry) {
+    if (item.kind !== "file") return null;
+    return (
+      <>
+        <DropdownMenuItem onClick={() => onOpen(item.id, true)}>
+          <HugeiconsIcon icon={FileViewIcon} />
+          Open
+        </DropdownMenuItem>
+        <DropdownMenuSeparator />
+      </>
+    );
+  }
+
   function menuItems(target: MenuTarget) {
     if (readOnly)
-      return target.kind === "file" || target.kind === "folder" ? renderShareItems(target) : null;
+      return target.kind === "file" || target.kind === "folder" ? (
+        <>
+          {renderOpen(target)}
+          {renderShareItems(target)}
+        </>
+      ) : null;
     if (target.kind === "selection") {
       const hasMain = containsMain(target.items, mainPath);
       const count = `${target.items.length} items`;
@@ -712,6 +736,7 @@ export function FileTree({
     const isMain = target.id === project.mainId;
     return (
       <>
+        {renderOpen(target)}
         <DropdownMenuItem
           onClick={() => setEditing({ kind: "rename-file", id: target.id, path: target.path })}
         >
@@ -862,6 +887,9 @@ export function FileTree({
             pick(file.path, file.id);
             onOpen(file.id);
           }}
+          onDoubleClick={(e) => {
+            if (!e.shiftKey && !e.ctrlKey && !e.metaKey) onOpen(file.id, true);
+          }}
           className="flex h-7 min-w-0 flex-1 cursor-pointer items-center gap-1.5 text-left"
           style={{ paddingLeft: indent(depth).paddingLeft + 20 }}
         >
@@ -891,7 +919,7 @@ export function FileTree({
   }
 
   return (
-    <div className={cn("flex flex-col text-sm", className)}>
+    <div ref={rootRef} className={cn("flex flex-col text-sm", className)}>
       <input
         ref={fileInput}
         type="file"
