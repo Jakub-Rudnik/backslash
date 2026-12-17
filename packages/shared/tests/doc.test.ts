@@ -29,12 +29,16 @@ const content = (f: DocFile | undefined) => (f?.kind === "text" ? f.text.toJSON(
 
 test("seeds an empty doc with the main file of its project type", () => {
   const latex = new Y.Doc();
-  expect(seedProject(latex, "latex", "hello")).toBe(true);
-  expect(seedProject(latex, "latex", "hello")).toBe(false);
+  expect(seedProject(latex, "latex")).toBe(true);
+  expect(seedProject(latex, "latex")).toBe(false);
   const [tex] = listFiles(latex);
   expect(tex?.path).toBe("main.tex");
-  expect(content(tex)).toBe("hello");
+  expect(content(tex)).toContain("\\usepackage{graphicx}");
   expect(getMainFile(latex, "latex")?.id).toBe(tex?.id);
+
+  const customLatex = new Y.Doc();
+  expect(seedProject(customLatex, "latex", "hello")).toBe(true);
+  expect(content(listFiles(customLatex)[0])).toBe("hello");
 
   const markdown = new Y.Doc();
   expect(seedProject(markdown, "markdown")).toBe(true);
