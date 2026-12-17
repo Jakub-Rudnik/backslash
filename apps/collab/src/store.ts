@@ -3,12 +3,13 @@ import { eq } from "drizzle-orm";
 
 export function documentStore(db: Db) {
   return {
-    async load(projectId: string): Promise<Uint8Array | null> {
+    async load(projectId: string) {
       const [row] = await db
-        .select({ data: collabDocuments.data })
-        .from(collabDocuments)
-        .where(eq(collabDocuments.projectId, projectId));
-      return row?.data ?? null;
+        .select({ type: projects.kind, data: collabDocuments.data })
+        .from(projects)
+        .leftJoin(collabDocuments, eq(collabDocuments.projectId, projects.id))
+        .where(eq(projects.id, projectId));
+      return row ?? null;
     },
 
     async projectExists(projectId: string) {

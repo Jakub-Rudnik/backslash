@@ -1,12 +1,23 @@
 import * as Y from "yjs";
-import { BlobHash, DOC_BUILD_FIELD, MAX_FILES, SharedBuild } from "./index.ts";
-import { FilePath, findPathConflict, isTexFile, resolvePathConflicts } from "./paths.ts";
+import type { ProjectType } from "./api.ts";
+import { BlobHash, DEFAULT_SOURCE, DOC_BUILD_FIELD, MAX_FILES, SharedBuild } from "./index.ts";
+import {
+  FilePath,
+  findPathConflict,
+  isMarkdownFile,
+  isTexFile,
+  resolvePathConflicts,
+} from "./paths.ts";
 
 const DOC_FILES_FIELD = "files";
 const DOC_PROJECT_FIELD = "project";
 const DOC_FOLDERS_FIELD = "folders";
 const LEGACY_TEXT_FIELD = "source";
-const DEFAULT_MAIN_FILE = "main.tex";
+const DEFAULT_MAIN_FILE: Record<ProjectType, string> = { latex: "main.tex", markdown: "README.md" };
+const IS_MAIN_FILE: Record<ProjectType, (path: string) => boolean> = {
+  latex: isTexFile,
+  markdown: isMarkdownFile,
+};
 
 type DocTextFile = { kind: "text"; id: string; path: string; text: Y.Text };
 type DocBlobFile = { kind: "blob"; id: string; path: string; hash: string; size: number };
@@ -65,13 +76,19 @@ function keepParentFolder(doc: Y.Doc, path: string) {
   if (dir && !foldersMap(doc).has(dir)) foldersMap(doc).set(dir, true);
 }
 
-function getMainFile(doc: Y.Doc, files: DocFile[] = listFiles(doc)): DocTextFile | null {
-  const tex = files.filter((f): f is DocTextFile => f.kind === "text" && isTexFile(f.path));
+function getMainFile(
+  doc: Y.Doc,
+  type: ProjectType,
+  files: DocFile[] = listFiles(doc),
+): DocTextFile | null {
+  const candidates = files.filter(
+    (f): f is DocTextFile => f.kind === "text" && IS_MAIN_FILE[type](f.path),
+  );
   const chosen = projectMap(doc).get("mainFileId");
   return (
-    tex.find((f) => f.id === chosen) ??
-    tex.find((f) => f.path === DEFAULT_MAIN_FILE) ??
-    tex.toSorted((a, b) => a.path.localeCompare(b.path))[0] ??
+    candidates.find((f) => f.id === chosen) ??
+    candidates.find((f) => f.path === DEFAULT_MAIN_FILE[type]) ??
+    candidates.toSorted((a, b) => a.path.localeCompare(b.path))[0] ??
     null
   );
 }
@@ -235,12 +252,12 @@ function setMainFile(doc: Y.Doc, id: string) {
   projectMap(doc).set("mainFileId", id);
 }
 
-function seedProject(doc: Y.Doc, defaultSource: string): boolean {
+function seedProject(doc: Y.Doc, type: ProjectType, defaultSource = DEFAULT_SOURCE[type]): boolean {
   if (filesMap(doc).size > 0) return false;
   const legacy = doc.getText(LEGACY_TEXT_FIELD);
   const source = legacy.length > 0 ? legacy.toJSON() : defaultSource;
   doc.transact(() => {
-    const id = createFile(doc, DEFAULT_MAIN_FILE, source);
+    const id = createFile(doc, DEFAULT_MAIN_FILE[type], source);
     setMainFile(doc, id);
     legacy.delete(0, legacy.length);
   });

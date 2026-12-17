@@ -23,20 +23,29 @@ import {
 
 const content = (f: DocFile | undefined) => (f?.kind === "text" ? f.text.toJSON() : f?.hash);
 
-test("seeds empty doc with main.tex", () => {
-  const doc = new Y.Doc();
-  expect(seedProject(doc, "hello")).toBe(true);
-  expect(seedProject(doc, "hello")).toBe(false);
-  const [file] = listFiles(doc);
-  expect(file?.path).toBe("main.tex");
-  expect(content(file)).toBe("hello");
-  expect(getMainFile(doc)?.id).toBe(file?.id);
+test("seeds an empty doc with the main file of its project type", () => {
+  const latex = new Y.Doc();
+  expect(seedProject(latex, "latex", "hello")).toBe(true);
+  expect(seedProject(latex, "latex", "hello")).toBe(false);
+  const [tex] = listFiles(latex);
+  expect(tex?.path).toBe("main.tex");
+  expect(content(tex)).toBe("hello");
+  expect(getMainFile(latex, "latex")?.id).toBe(tex?.id);
+
+  const markdown = new Y.Doc();
+  expect(seedProject(markdown, "markdown")).toBe(true);
+  const [md, ...rest] = listFiles(markdown);
+  expect(rest).toEqual([]);
+  expect(md?.path).toBe("README.md");
+  expect(content(md)).toMatch(/^# /);
+  expect(getMainFile(markdown, "markdown")?.id).toBe(md?.id);
+  expect(getMainFile(markdown, "latex")).toBeNull();
 });
 
 test("migrates legacy single-file doc", () => {
   const doc = new Y.Doc();
   doc.getText(LEGACY_TEXT_FIELD).insert(0, "old");
-  seedProject(doc, "default");
+  seedProject(doc, "latex", "default");
   expect(content(listFiles(doc)[0])).toBe("old");
   expect(doc.getText(LEGACY_TEXT_FIELD).length).toBe(0);
 });
@@ -60,14 +69,30 @@ test("create, rename, delete", () => {
 test("main file falls back to main.tex, then first .tex", () => {
   const doc = new Y.Doc();
   createFile(doc, "refs.bib");
+  createFile(doc, "a.md");
   const b = createFile(doc, "b.tex");
-  expect(getMainFile(doc)?.id).toBe(b);
+  expect(getMainFile(doc, "latex")?.id).toBe(b);
   const main = createFile(doc, "main.tex");
-  expect(getMainFile(doc)?.id).toBe(main);
+  expect(getMainFile(doc, "latex")?.id).toBe(main);
   setMainFile(doc, b);
-  expect(getMainFile(doc)?.id).toBe(b);
+  expect(getMainFile(doc, "latex")?.id).toBe(b);
   deleteFile(doc, b);
-  expect(getMainFile(doc)?.id).toBe(main);
+  expect(getMainFile(doc, "latex")?.id).toBe(main);
+});
+
+test("a Markdown project's main file is an .md file: chosen, then README.md, then first", () => {
+  const doc = new Y.Doc();
+  const tex = createFile(doc, "main.tex");
+  createFile(doc, "notes.txt");
+  const b = createFile(doc, "notes/b.md");
+  expect(getMainFile(doc, "markdown")?.id).toBe(b);
+  const readme = createFile(doc, "README.md");
+  expect(getMainFile(doc, "markdown")?.id).toBe(readme);
+  setMainFile(doc, b);
+  expect(getMainFile(doc, "markdown")?.id).toBe(b);
+  setMainFile(doc, tex);
+  expect(getMainFile(doc, "markdown")?.id).toBe(readme);
+  expect(getMainFile(doc, "latex")?.id).toBe(tex);
 });
 
 test("concurrent creates of the same path converge", () => {
@@ -143,7 +168,7 @@ test("blob files and replacing content", () => {
 test("blob is never the main file", () => {
   const doc = new Y.Doc();
   createBlobFile(doc, "main.tex", HASH, 1);
-  expect(getMainFile(doc)).toBeNull();
+  expect(getMainFile(doc, "latex")).toBeNull();
 });
 
 test("ignores blobs with invalid hash", () => {

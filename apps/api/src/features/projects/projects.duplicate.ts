@@ -1,4 +1,5 @@
 import { collabDocuments, projectBlobs, projectMembers, projects, type Db } from "@backslash/db";
+import type { ProjectType } from "@backslash/shared";
 import {
   createBlobFile,
   createFile,
@@ -22,11 +23,11 @@ export class StorageFullError extends Error {
   }
 }
 
-function copyProjectDoc(state: Uint8Array) {
+function copyProjectDoc(state: Uint8Array, type: ProjectType) {
   const source = new Y.Doc();
   Y.applyUpdate(source, state);
   const files = listFiles(source);
-  const main = getMainFile(source, files);
+  const main = getMainFile(source, type, files);
   const copy = new Y.Doc();
   copy.transact(() => {
     for (const folder of listFolders(source, files)) foldersMap(copy).set(folder, true);
@@ -47,6 +48,7 @@ function copyProjectDoc(state: Uint8Array) {
 
 export type DuplicateProject = {
   id: string;
+  type: ProjectType;
   sourceId: string;
   ownerId: string;
   name: string;
@@ -56,9 +58,9 @@ export type DuplicateProject = {
 export async function duplicateProject(
   db: Db,
   quotas: Quotas,
-  { id, sourceId, ownerId, name, state }: DuplicateProject,
+  { id, type, sourceId, ownerId, name, state }: DuplicateProject,
 ) {
-  const doc = state ? copyProjectDoc(state) : null;
+  const doc = state ? copyProjectDoc(state, type) : null;
   const hashes = (doc?.blobs ?? []).toSorted();
   await db.transaction(async (tx) => {
     for (const hash of hashes) await lockBlob(tx, hash);
@@ -71,7 +73,7 @@ export async function duplicateProject(
             .where(and(eq(projectBlobs.projectId, sourceId), inArray(projectBlobs.hash, hashes)));
     const usedBefore = await storageUsedBy(tx, ownerId);
 
-    await tx.insert(projects).values({ id, name, ownerId });
+    await tx.insert(projects).values({ id, name, kind: type, ownerId });
     await tx.insert(projectMembers).values({ projectId: id, userId: ownerId, role: "owner" });
     if (blobs.length > 0) {
       await tx.insert(projectBlobs).values(blobs.map((b) => ({ ...b, projectId: id })));

@@ -20,6 +20,7 @@ import {
   type DocFile,
   type FileContent,
 } from "@backslash/shared/doc";
+import type { ProjectType } from "@backslash/shared";
 import { useEffect, useMemo, useState } from "react";
 import type { CollabSession } from "@/features/editor/use-collab";
 
@@ -27,16 +28,16 @@ type FilesState = { files: DocFile[]; folders: string[]; mainId: string | null }
 
 const EMPTY: FilesState = { files: [], folders: [], mainId: null };
 
-function read(session: CollabSession): FilesState {
+function read(session: CollabSession, type: ProjectType): FilesState {
   const files = listFiles(session.doc);
   return {
     files,
     folders: listFolders(session.doc, files),
-    mainId: getMainFile(session.doc, files)?.id ?? null,
+    mainId: getMainFile(session.doc, type, files)?.id ?? null,
   };
 }
 
-export function useProjectFiles(session: CollabSession | null) {
+export function useProjectFiles(session: CollabSession | null, type: ProjectType) {
   const [state, setState] = useState<FilesState>(EMPTY);
 
   useEffect(() => {
@@ -44,7 +45,7 @@ export function useProjectFiles(session: CollabSession | null) {
     const files = filesMap(session.doc);
     const folders = foldersMap(session.doc);
     const project = projectMap(session.doc);
-    const update = () => setState(read(session));
+    const update = () => setState(read(session, type));
     const onFiles = (events: Parameters<Parameters<typeof files.observeDeep>[0]>[0]) => {
       if (isFileTreeChange(events)) update();
     };
@@ -58,7 +59,7 @@ export function useProjectFiles(session: CollabSession | null) {
       project.unobserve(update);
       setState(EMPTY);
     };
-  }, [session]);
+  }, [session, type]);
 
   const actions = useMemo(() => {
     const doc = () => {

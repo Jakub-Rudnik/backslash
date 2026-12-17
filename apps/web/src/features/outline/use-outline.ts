@@ -14,7 +14,7 @@ const EMPTY: Outline = { mainPath: null, headings: [] };
 
 function readOutline(session: CollabSession): Outline {
   const files = listFiles(session.doc);
-  const main = getMainFile(session.doc, files);
+  const main = getMainFile(session.doc, "latex", files);
   if (!main) return EMPTY;
   const byPath = new Map(files.map((f) => [f.path, f]));
   const readFile = (path: string) => {

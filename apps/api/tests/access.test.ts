@@ -1,7 +1,7 @@
 import { collabDocuments, createDb, projects, runMigrations, user } from "@backslash/db";
 import { eq } from "drizzle-orm";
 import { createAuth } from "@backslash/db/auth";
-import type { CompileRequest, SharedBuild } from "@backslash/shared";
+import type { CompileRequest, ProjectType, SharedBuild } from "@backslash/shared";
 import {
   createBlobFile,
   createFile,
@@ -88,12 +88,17 @@ async function signUp(name: string): Promise<User & { email: string }> {
   return { cookie, id: res.json<{ user: { id: string } }>().user.id, email };
 }
 
-async function createProject(owner: User, name = "Thesis") {
-  const res = await request(owner, { method: "POST", url: "/api/projects", payload: { name } });
-  expect(res.statusCode).toBe(201);
+async function createProject(owner: User, name = "Thesis", type?: ProjectType) {
+  const res = await request(owner, {
+    method: "POST",
+    url: "/api/projects",
+    payload: { name, type },
+  });
+  expect(res.statusCode, res.body).toBe(201);
   const { id } = res.json<{ id: string }>();
   const doc = new Y.Doc();
-  seedProject(doc, SEED_SOURCE);
+  if (type === "markdown") seedProject(doc, type);
+  else seedProject(doc, "latex", SEED_SOURCE);
   docs.set(id, doc);
   return id;
 }
@@ -302,7 +307,7 @@ describe("cross-project isolation", () => {
     expect(build.pdfHash).toBeNull();
     expect(build.errors[0]?.message).toMatch(/stolen\.png/);
     docs.get(other)!.getMap("files").clear();
-    seedProject(docs.get(other)!, "x");
+    seedProject(docs.get(other)!, "latex", "x");
   });
 
   test("a PDF and its SyncTeX map of project A can't be read through project B", async () => {
@@ -335,25 +340,91 @@ describe("cross-project isolation", () => {
   });
 });
 
-describe("duplicating", () => {
-  async function duplicate(user: User, project: string, name = "Copy") {
-    return request(user, {
+async function duplicate(user: User, project: string, name = "Copy") {
+  return request(user, {
+    method: "POST",
+    url: `/api/projects/${project}/duplicate`,
+    payload: { name },
+  });
+}
+
+async function storedDoc(project: string) {
+  const [row] = await db
+    .select({ data: collabDocuments.data })
+    .from(collabDocuments)
+    .where(eq(collabDocuments.projectId, project));
+  const doc = new Y.Doc();
+  if (row) Y.applyUpdate(doc, row.data);
+  return doc;
+}
+
+describe("project types", () => {
+  const typeOf = async (u: User, project: string) => {
+    const res = await request(u, { method: "GET", url: `/api/projects/${project}` });
+    return res.json<{ type: string }>().type;
+  };
+  const listed = async (u: User, project: string) => {
+    const res = await request(u, { method: "GET", url: "/api/projects" });
+    return res.json<{ id: string; type: string }[]>().find((p) => p.id === project)?.type;
+  };
+
+  test("a project is LaTeX unless created as Markdown, in the list and on its own", async () => {
+    const author = await signUp("author");
+    const latex = await createProject(author, "Paper");
+    const markdown = await createProject(author, "Notes", "markdown");
+    expect(await typeOf(author, latex)).toBe("latex");
+    expect(await listed(author, latex)).toBe("latex");
+    expect(await typeOf(author, markdown)).toBe("markdown");
+    expect(await listed(author, markdown)).toBe("markdown");
+  });
+
+  test("an unknown type is a bad request", async () => {
+    const author = await signUp("typo");
+    const res = await request(author, {
       method: "POST",
-      url: `/api/projects/${project}/duplicate`,
-      payload: { name },
+      url: "/api/projects",
+      payload: { name: "Notes", type: "html" },
     });
-  }
+    expect(res.statusCode).toBe(400);
+    const list = await request(author, { method: "GET", url: "/api/projects" });
+    expect(list.json<unknown[]>()).toEqual([]);
+  });
 
-  async function storedDoc(project: string) {
-    const [row] = await db
-      .select({ data: collabDocuments.data })
-      .from(collabDocuments)
-      .where(eq(collabDocuments.projectId, project));
-    const doc = new Y.Doc();
-    if (row) Y.applyUpdate(doc, row.data);
-    return doc;
-  }
+  test("a copy of a Markdown project is a Markdown project with the same main file", async () => {
+    const author = await signUp("writer");
+    const notes = await createProject(author, "Notes", "markdown");
+    const source = docs.get(notes)!;
+    createFile(source, "main.tex", SEED_SOURCE);
+    setMainFile(source, createFile(source, "notes/today.md", "# Today"));
 
+    const res = await duplicate(author, notes, "Notes copy");
+    expect(res.statusCode, res.body).toBe(201);
+    const { id } = res.json<{ id: string }>();
+    expect(await typeOf(author, id)).toBe("markdown");
+    expect(getMainFile(await storedDoc(id), "markdown")?.path).toBe("notes/today.md");
+
+    const ignored = await request(author, {
+      method: "POST",
+      url: `/api/projects/${notes}/duplicate`,
+      payload: { name: "As LaTeX", type: "latex" },
+    });
+    expect(await typeOf(author, ignored.json<{ id: string }>().id)).toBe("markdown");
+  });
+
+  test("compiling a Markdown project is refused before it is queued", async () => {
+    const author = await signUp("exporter");
+    const notes = await createProject(author, "Notes", "markdown");
+    createFile(docs.get(notes)!, "main.tex", SEED_SOURCE);
+    const queued = jobs.size;
+    const res = await request(author, { method: "POST", url: `/api/projects/${notes}/compile` });
+    expect(res.statusCode).toBe(409);
+    expect(res.json<{ error: string }>().error).toMatch(/Markdown/);
+    expect(jobs.size).toBe(queued);
+    expect(builds.some((b) => b.projectId === notes)).toBe(false);
+  });
+});
+
+describe("duplicating", () => {
   test("a copy keeps files, folders and main file, and belongs to whoever copied it", async () => {
     const owner = await signUp("original");
     const reader = await signUp("reader");
@@ -375,7 +446,7 @@ describe("duplicating", () => {
     );
     expect(files).toEqual({ "ch/intro.tex": "intro", "fig.png": hash, "main.tex": SEED_SOURCE });
     expect(listFolders(copy)).toContain("empty");
-    expect(getMainFile(copy)?.path).toBe("ch/intro.tex");
+    expect(getMainFile(copy, "latex")?.path).toBe("ch/intro.tex");
 
     const blob = await request(reader, { method: "GET", url: `/api/projects/${id}/blobs/${hash}` });
     expect(blob.statusCode).toBe(200);
