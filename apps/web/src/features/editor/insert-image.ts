@@ -1,7 +1,13 @@
-import { extension, isTexFile, MAX_PATH_LENGTH, sanitizePath } from "@backslash/shared";
+import {
+  extension,
+  isMarkdownFile,
+  isTexFile,
+  MAX_PATH_LENGTH,
+  sanitizePath,
+} from "@backslash/shared";
 import { DEFAULT_IMAGE_FOLDER } from "@backslash/shared/doc";
 
-export type ImageTargetType = "tex";
+export type ImageTargetType = "tex" | "md";
 export type ImageSource = "paste" | "drop";
 export type TexPlacement = "figure" | "inline";
 
@@ -15,7 +21,9 @@ export interface PlannedImageUpload {
   index: number;
   path: string;
   label: string;
+  alt: string;
   source: ImageSource;
+  convertToPng: boolean;
 }
 
 export interface ImageRefusal {
@@ -51,21 +59,71 @@ export interface SnippetImage {
   label: string;
 }
 
-const TEX_ACCEPTED_EXTENSIONS = new Set(["png", "jpg", "jpeg", "pdf"]);
+export interface MarkdownSnippetImage {
+  path: string;
+  alt: string;
+}
 
-const MIME_TO_TEX_EXTENSION: Record<string, string> = {
-  "image/png": "png",
-  "image/jpeg": "jpg",
-  "application/pdf": "pdf",
+type ImageClassification =
+  | { ok: true; ext: string; convertToPng: boolean }
+  | { ok: false; reason: string };
+
+const TEX_ACCEPTED_EXTENSIONS = new Set(["png", "jpg", "jpeg", "pdf"]);
+const TEX_CONVERT_EXTENSIONS = new Set(["webp", "gif"]);
+
+const MIME_TO_TEX: Record<string, { ext: string; convertToPng: boolean }> = {
+  "image/png": { ext: "png", convertToPng: false },
+  "image/jpeg": { ext: "jpg", convertToPng: false },
+  "image/pjpeg": { ext: "jpg", convertToPng: false },
+  "application/pdf": { ext: "pdf", convertToPng: false },
+  "image/webp": { ext: "png", convertToPng: true },
+  "image/gif": { ext: "png", convertToPng: true },
 };
 
+const MD_ACCEPTED_EXTENSIONS = new Set([
+  "png",
+  "apng",
+  "jpg",
+  "jpeg",
+  "gif",
+  "webp",
+  "svg",
+  "avif",
+  "bmp",
+  "ico",
+]);
+
+const MIME_TO_MD_EXTENSION: Record<string, string> = {
+  "image/png": "png",
+  "image/apng": "png",
+  "image/jpeg": "jpg",
+  "image/pjpeg": "jpg",
+  "image/gif": "gif",
+  "image/webp": "webp",
+  "image/svg+xml": "svg",
+  "image/avif": "avif",
+  "image/bmp": "bmp",
+  "image/x-ms-bmp": "bmp",
+  "image/x-icon": "ico",
+  "image/vnd.microsoft.icon": "ico",
+};
+
+const KNOWN_IMAGE_EXTENSIONS = new Set([...MD_ACCEPTED_EXTENSIONS, "pdf"]);
+
 const SVG_REFUSAL = "LaTeX doesn't support SVG — convert it to PDF first";
-const NON_IMAGE_REFUSAL = "Only PNG, JPEG and PDF images can be inserted into a .tex file";
+const TEX_NON_IMAGE_REFUSAL =
+  "Only PNG, JPEG, WebP, GIF and PDF images can be inserted into a .tex file";
+const MD_NON_IMAGE_REFUSAL = "Only browser-supported images can be inserted into an .md file";
 const LABEL_PATTERN = /\\label\s*\{([^{}]*)\}/g;
 
 export function imageTargetType(filePath: string): ImageTargetType | null {
   if (isTexFile(filePath)) return "tex";
+  if (isMarkdownFile(filePath)) return "md";
   return null;
+}
+
+function normalizedMime(type: string): string {
+  return type.toLowerCase().split(";")[0]!.trim();
 }
 
 function normalizeImageFolder(folder: string): string {
@@ -97,23 +155,38 @@ function splitName(fileName: string): { stem: string; dotExt: string } {
   return { stem: fileName.slice(0, dot), dotExt: fileName.slice(dot) };
 }
 
-function classifyTexImage(
-  file: IncomingImage,
-): { ok: true; ext: string } | { ok: false; reason: string } {
-  const mime = file.type.toLowerCase().split(";")[0]!.trim();
+function classifyTexImage(file: IncomingImage): ImageClassification {
+  const mime = normalizedMime(file.type);
   const ext = extension(baseFileName(file.name));
   if (ext === "svg" || mime === "image/svg+xml") {
     return { ok: false, reason: SVG_REFUSAL };
   }
   if (mime && mime !== "application/octet-stream") {
-    const fromMime = MIME_TO_TEX_EXTENSION[mime];
-    if (fromMime) return { ok: true, ext: fromMime };
-    return { ok: false, reason: NON_IMAGE_REFUSAL };
+    const match = MIME_TO_TEX[mime];
+    if (match) return { ok: true, ...match };
+    return { ok: false, reason: TEX_NON_IMAGE_REFUSAL };
   }
   if (TEX_ACCEPTED_EXTENSIONS.has(ext)) {
-    return { ok: true, ext };
+    return { ok: true, ext, convertToPng: false };
   }
-  return { ok: false, reason: NON_IMAGE_REFUSAL };
+  if (TEX_CONVERT_EXTENSIONS.has(ext)) {
+    return { ok: true, ext: "png", convertToPng: true };
+  }
+  return { ok: false, reason: TEX_NON_IMAGE_REFUSAL };
+}
+
+function classifyMdImage(file: IncomingImage): ImageClassification {
+  const mime = normalizedMime(file.type);
+  const ext = extension(baseFileName(file.name));
+  if (mime && mime !== "application/octet-stream") {
+    const fromMime = MIME_TO_MD_EXTENSION[mime];
+    if (fromMime) return { ok: true, ext: fromMime, convertToPng: false };
+    return { ok: false, reason: MD_NON_IMAGE_REFUSAL };
+  }
+  if (MD_ACCEPTED_EXTENSIONS.has(ext)) {
+    return { ok: true, ext, convertToPng: false };
+  }
+  return { ok: false, reason: MD_NON_IMAGE_REFUSAL };
 }
 
 function addParentDirs(path: string, dirs: Set<string>) {
@@ -150,16 +223,26 @@ function allocatePath(
   return candidate;
 }
 
-function matchesTexExtension(ext: string, target: string): boolean {
-  return ext === target || (target === "jpg" && ext === "jpeg");
+function matchesExtension(ext: string, target: string): boolean {
+  return (
+    ext === target || (target === "jpg" && ext === "jpeg") || (target === "png" && ext === "apng")
+  );
 }
 
 function droppedBaseName(rawName: string, targetExt: string): string {
   const clean = sanitizePath(baseFileName(rawName));
   const ext = extension(clean);
-  if (matchesTexExtension(ext, targetExt)) return clean;
-  if (TEX_ACCEPTED_EXTENSIONS.has(ext)) return `${splitName(clean).stem}.${targetExt}`;
+  if (matchesExtension(ext, targetExt)) return clean;
+  if (KNOWN_IMAGE_EXTENSIONS.has(ext)) return `${splitName(clean).stem}.${targetExt}`;
   return `${clean}.${targetExt}`;
+}
+
+function droppedAltText(rawName: string): string {
+  const { stem } = splitName(baseFileName(rawName));
+  return stem
+    .replace(/[\r\n\t]+/g, " ")
+    .replace(/[[\]{}]/g, "")
+    .trim();
 }
 
 export interface ClipboardSnapshot {
@@ -295,6 +378,44 @@ export function buildTexSnippet(
   return `${blocks.join("\n\n")}\${0}`;
 }
 
+export function relativeImagePath(fromFilePath: string, targetPath: string): string {
+  const fromDir = fromFilePath.split("/").slice(0, -1).filter(Boolean);
+  const targetParts = targetPath.split("/").filter(Boolean);
+  let common = 0;
+  while (
+    common < fromDir.length &&
+    common < targetParts.length - 1 &&
+    fromDir[common] === targetParts[common]
+  ) {
+    common++;
+  }
+  const up = Array.from({ length: fromDir.length - common }, () => "..");
+  return [...up, ...targetParts.slice(common)].join("/");
+}
+
+function formatMarkdownDestination(path: string): string {
+  return path
+    .split("/")
+    .map((segment) =>
+      encodeURIComponent(segment).replace(/[()]/g, (ch) => (ch === "(" ? "%28" : "%29")),
+    )
+    .join("/");
+}
+
+export function buildMarkdownSnippet(
+  items: readonly MarkdownSnippetImage[],
+  fromFilePath: string,
+): string | null {
+  if (items.length === 0) return null;
+  const lines = items.map((item, i) => {
+    const stop = i + 1;
+    const field = item.alt ? `\${${stop}:${item.alt}}` : `\${${stop}}`;
+    const destination = formatMarkdownDestination(relativeImagePath(fromFilePath, item.path));
+    return `![${field}](${destination})`;
+  });
+  return `${lines.join("\n")}\${0}`;
+}
+
 export function formatRefusalMessage(refusal: ImageRefusal): string {
   const name = baseFileName(refusal.name).trim();
   return name ? `${name}: ${refusal.reason}` : refusal.reason;
@@ -308,7 +429,7 @@ export function planImageInsert(input: ImageInsertInput): ImageInsertPlan {
 
   const from = input.from;
   const to = input.to ?? from;
-  const placement = texPlacementAt(input.text, from, to);
+  const placement = targetType === "tex" ? texPlacementAt(input.text, from, to) : null;
   const folder = normalizeImageFolder(input.imageFolder ?? DEFAULT_IMAGE_FOLDER);
   const now = input.now ?? new Date();
 
@@ -320,18 +441,20 @@ export function planImageInsert(input: ImageInsertInput): ImageInsertPlan {
     addParentDirs(dir, takenDirs);
   }
 
-  const usedLabels = extractTexLabels(input.text);
-  for (const source of input.projectTexts ?? []) {
-    for (const label of extractTexLabels(source)) usedLabels.add(label);
+  const usedLabels = targetType === "tex" ? extractTexLabels(input.text) : new Set<string>();
+  if (targetType === "tex") {
+    for (const source of input.projectTexts ?? []) {
+      for (const label of extractTexLabels(source)) usedLabels.add(label);
+    }
+    for (const label of input.extraLabels ?? []) usedLabels.add(label);
   }
-  for (const label of input.extraLabels ?? []) usedLabels.add(label);
 
   const folderBlocked = folderAncestors(folder).some((ancestor) => takenFiles.has(ancestor));
   const uploads: PlannedImageUpload[] = [];
   const refusals: ImageRefusal[] = [];
 
   for (const [index, file] of input.files.entries()) {
-    const verdict = classifyTexImage(file);
+    const verdict = targetType === "tex" ? classifyTexImage(file) : classifyMdImage(file);
     if (!verdict.ok) {
       refusals.push({ index, name: file.name, reason: verdict.reason });
       continue;
@@ -349,15 +472,28 @@ export function planImageInsert(input: ImageInsertInput): ImageInsertPlan {
         ? pasteBaseName(now, verdict.ext)
         : droppedBaseName(file.name, verdict.ext);
     const path = allocatePath(folder, baseName, takenFiles, takenDirs);
-    const label = allocateLabel(file.source, path, usedLabels);
-    uploads.push({ index, path, label, source: file.source });
+    const label = targetType === "tex" ? allocateLabel(file.source, path, usedLabels) : "";
+    const alt = targetType === "md" && file.source === "drop" ? droppedAltText(file.name) : "";
+    uploads.push({
+      index,
+      path,
+      label,
+      alt,
+      source: file.source,
+      convertToPng: verdict.convertToPng,
+    });
   }
+
+  const snippet =
+    targetType === "tex"
+      ? buildTexSnippet(uploads, placement!)
+      : buildMarkdownSnippet(uploads, input.filePath);
 
   return {
     targetType,
     placement,
     uploads,
     refusals,
-    snippet: buildTexSnippet(uploads, placement),
+    snippet,
   };
 }
