@@ -1,92 +1,95 @@
 import type { DocFile } from "@backslash/shared/doc";
 import { FileExportIcon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
-import { useQueries, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { useEffect, useEffectEvent, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Button } from "@/components/ui/button";
 import type { CollabSession } from "@/features/editor/use-collab";
 import { useDocValue } from "@/features/editor/use-doc-value";
 import { exportReaderPdf } from "@/features/reader/export-pdf";
-import { ReaderContent } from "@/features/reader/reader-content";
 import {
-  blobQuery,
-  imageBlobRequests,
-  type ImageBlobRequest,
-  type ImageBlobState,
-} from "@/features/reader/reader-images";
-import { EMPTY_SOURCE, readMarkdownSource } from "@/features/reader/reader-source";
-import { renderMarkdown } from "@/features/reader/render-markdown";
+  hostReaderFrame,
+  readTheme,
+  type ReaderFrameHost,
+} from "@/features/reader/reader-frame-host";
+import { blobQuery } from "@/features/reader/reader-images";
+import {
+  READER_FRAME_SANDBOX,
+  READER_FRAME_SRC,
+  type ReaderFile,
+} from "@/features/reader/reader-messages";
+import {
+  EMPTY_SOURCE,
+  readerFiles,
+  readMarkdownSource,
+  type ReaderSource,
+} from "@/features/reader/reader-source";
+import { StyleMenu } from "@/features/reader/style-menu";
 
-function useReaderImages(
-  projectId: string,
-  requests: ImageBlobRequest[],
-): Map<string, ImageBlobState> {
-  const queries = useQueries({
-    queries: requests.map(({ hash, mime }) => blobQuery(projectId, hash, mime)),
-  });
+function subscribeRootClass(onChange: () => void) {
+  const observer = new MutationObserver(onChange);
+  observer.observe(document.documentElement, { attributes: true, attributeFilter: ["class"] });
+  return () => observer.disconnect();
+}
 
-  const cacheRef = useRef(new Map<string, { blob: Blob; url: string }>());
-  const [urls, setUrls] = useState<Map<string, string>>(() => new Map());
+function useDarkRoot(): boolean {
+  return useSyncExternalStore(subscribeRootClass, () =>
+    document.documentElement.classList.contains("dark"),
+  );
+}
 
-  useEffect(() => {
-    const cache = cacheRef.current;
-    const activeKeys = new Set<string>();
-    let changed = false;
+interface ReaderViewProps {
+  projectId: string;
+  path: string;
+  text: string;
+  files: ReaderFile[];
+  source: ReaderSource;
+  onOpenFile: (fileId: string) => void;
+}
 
-    for (let i = 0; i < requests.length; i++) {
-      const req = requests[i];
-      const blob = queries[i]?.data;
-      if (!req) continue;
-      activeKeys.add(req.key);
-      if (!blob) continue;
-      const existing = cache.get(req.key);
-      if (existing && existing.blob === blob) continue;
-      if (existing) URL.revokeObjectURL(existing.url);
-      cache.set(req.key, { blob, url: URL.createObjectURL(blob) });
-      changed = true;
-    }
-
-    for (const [key, entry] of cache) {
-      if (!activeKeys.has(key)) {
-        URL.revokeObjectURL(entry.url);
-        cache.delete(key);
-        changed = true;
-      }
-    }
-
-    if (changed) {
-      const next = new Map<string, string>();
-      for (const [key, entry] of cache) next.set(key, entry.url);
-      // oxlint-disable-next-line react/set-state-in-effect
-      setUrls(next);
-    }
-  }, [requests, queries]);
+function ReaderView({ projectId, path, text, files, source, onOpenFile }: ReaderViewProps) {
+  const frameRef = useRef<HTMLIFrameElement>(null);
+  const hostRef = useRef<ReaderFrameHost | null>(null);
+  const queryClient = useQueryClient();
+  const dark = useDarkRoot();
+  const openFile = useEffectEvent((fileId: string) => onOpenFile(fileId));
 
   useEffect(() => {
-    const cache = cacheRef.current;
+    const frame = frameRef.current;
+    if (!frame) return;
+    const host = hostReaderFrame(frame, {
+      fetchBlob: ({ hash, mime }) => queryClient.fetchQuery(blobQuery(projectId, hash, mime)),
+      onOpenFile: (fileId) => openFile(fileId),
+    });
+    hostRef.current = host;
     return () => {
-      for (const entry of cache.values()) URL.revokeObjectURL(entry.url);
-      cache.clear();
+      host.dispose();
+      hostRef.current = null;
     };
-  }, []);
+  }, [projectId, queryClient]);
 
-  return useMemo(() => {
-    const states = new Map<string, ImageBlobState>();
-    for (let i = 0; i < requests.length; i++) {
-      const req = requests[i];
-      const query = queries[i];
-      if (!req || !query) continue;
-      const url = urls.get(req.key);
-      if (url) {
-        states.set(req.key, { status: "ready", url });
-      } else if (query.isError) {
-        states.set(req.key, { status: "error" });
-      } else {
-        states.set(req.key, { status: "loading" });
-      }
-    }
-    return states;
-  }, [requests, queries, urls]);
+  useEffect(() => {
+    const frame = frameRef.current;
+    if (!frame) return;
+    hostRef.current?.render({
+      path,
+      text,
+      files,
+      style: source.style,
+      sheet: source.sheet,
+      theme: readTheme(frame, dark),
+    });
+  }, [path, text, files, source.style, source.sheet, dark]);
+
+  return (
+    <iframe
+      ref={frameRef}
+      src={READER_FRAME_SRC}
+      sandbox={READER_FRAME_SANDBOX}
+      title="Rendered view"
+      className="block size-full border-0 bg-background"
+    />
+  );
 }
 
 export function ReaderPane({
@@ -94,6 +97,7 @@ export function ReaderPane({
   files,
   session,
   synced,
+  readOnly,
   activeId,
   onOpenFile,
 }: {
@@ -101,6 +105,7 @@ export function ReaderPane({
   files: DocFile[];
   session: CollabSession | null;
   synced: boolean;
+  readOnly: boolean;
   activeId: string | null;
   onOpenFile: (fileId: string) => void;
 }) {
@@ -111,23 +116,7 @@ export function ReaderPane({
     activeId,
   );
 
-  const filesByPath = useMemo(() => new Map(files.map((f) => [f.path, f])), [files]);
-  const projectPaths = useMemo(() => files.map((f) => f.path), [files]);
-
-  const rendered = useMemo(() => {
-    if (source.text === null) return null;
-    return renderMarkdown(source.text, {
-      filePath: source.path ?? "",
-      projectPaths,
-    });
-  }, [source.text, source.path, projectPaths]);
-
-  const requests = useMemo(
-    () => (rendered ? imageBlobRequests(rendered.imagePaths, filesByPath, projectId) : []),
-    [rendered, filesByPath, projectId],
-  );
-
-  const images = useReaderImages(projectId, requests);
+  const frameFiles = useMemo(() => readerFiles(files), [files]);
 
   const queryClient = useQueryClient();
   const [exporting, setExporting] = useState(false);
@@ -157,20 +146,20 @@ export function ReaderPane({
         Add a .md file to see its rendered view.
       </div>
     );
-  } else if (source.text?.trim() === "") {
+  } else if (source.text === null || source.text.trim() === "") {
     body = (
       <div className="flex h-full items-center justify-center p-6 text-center text-sm text-muted-foreground">
         This file is empty.
       </div>
     );
-  } else if (rendered) {
+  } else {
     body = (
-      <ReaderContent
-        tree={rendered.tree}
-        className="reader-content mx-auto max-w-3xl px-6 py-8 sm:px-8"
+      <ReaderView
         projectId={projectId}
-        filesByPath={filesByPath}
-        images={images}
+        path={source.path}
+        text={source.text}
+        files={frameFiles}
+        source={source}
         onOpenFile={onOpenFile}
       />
     );
@@ -178,8 +167,11 @@ export function ReaderPane({
 
   return (
     <>
-      <div className="flex h-10 shrink-0 items-center gap-2 border-b px-2 text-xs text-muted-foreground">
+      <div className="flex h-10 shrink-0 items-center gap-1 border-b px-2 text-xs text-muted-foreground">
         <span className="min-w-0 flex-1 truncate px-1 font-mono">{source.path ?? "Reader"}</span>
+        {session && synced && !readOnly && (
+          <StyleMenu session={session} files={files} source={source} onOpenFile={onOpenFile} />
+        )}
         <Button
           size="sm"
           className="h-7"
@@ -191,7 +183,7 @@ export function ReaderPane({
           Export
         </Button>
       </div>
-      <div className="min-h-0 flex-1 overflow-auto bg-background">{body}</div>
+      <div className="min-h-0 flex-1 overflow-hidden bg-background">{body}</div>
     </>
   );
 }

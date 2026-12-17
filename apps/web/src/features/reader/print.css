@@ -1,55 +1,65 @@
-@page {
-  size: A4;
-  margin: 0;
-}
+@media print {
+  @page {
+    size: A4;
+    margin: 0;
+  }
 
-:root,
-:root.dark {
-  color-scheme: light;
-  --background: #fff;
-  --foreground: #000;
-  --muted: #f4f4f5;
-  --muted-foreground: #3f3f46;
-  --border: #d4d4d8;
-  --brand: #000;
-}
+  :root,
+  :root.dark {
+    color-scheme: light;
+    --background: #fff;
+    --foreground: #000;
+    --muted: #f4f4f5;
+    --muted-foreground: #3f3f46;
+    --border: #d4d4d8;
+    --brand: #000;
+  }
 
-html,
-body {
-  margin: 0;
-  padding: 0;
-  background: #fff;
-  color: #000;
-  print-color-adjust: exact;
-}
+  html,
+  body {
+    background: #fff;
+    color: #000;
+    print-color-adjust: exact;
+  }
 
-.reader-content {
-  padding: 20mm 18mm;
-  box-decoration-break: clone;
-  font-size: 10.5pt;
-}
+  .reader-content[data-style] {
+    --reader-width: none;
+    --reader-padding: 20mm 18mm;
+    box-decoration-break: clone;
+    font-size: 10.5pt;
+  }
 
-.reader-content h1,
-.reader-content h2,
-.reader-content h3,
-.reader-content h4,
-.reader-content h5,
-.reader-content h6 {
-  break-after: avoid;
-}
+  .reader-content[data-style="serif"] {
+    font-size: 11.5pt;
+  }
 
-.reader-content img,
-.reader-content tr,
-.reader-content .katex-display {
-  break-inside: avoid;
-}
+  .reader-content[data-style="compact"] {
+    --reader-padding: 15mm 14mm;
+    font-size: 9.5pt;
+  }
 
-.reader-content pre {
-  overflow: visible;
-  white-space: pre-wrap;
-}
+  .reader-content h1,
+  .reader-content h2,
+  .reader-content h3,
+  .reader-content h4,
+  .reader-content h5,
+  .reader-content h6 {
+    break-after: avoid;
+  }
 
-.reader-content .reader-table,
-.reader-content .katex-display {
-  overflow: visible;
+  .reader-content img,
+  .reader-content tr,
+  .reader-content .katex-display {
+    break-inside: avoid;
+  }
+
+  .reader-content pre {
+    overflow: visible;
+    white-space: pre-wrap;
+  }
+
+  .reader-content .reader-table,
+  .reader-content .katex-display {
+    overflow: visible;
+  }
 }

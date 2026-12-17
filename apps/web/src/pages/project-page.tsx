@@ -751,6 +751,7 @@ function ProjectEditor({
       files={project.files}
       session={session}
       synced={synced}
+      readOnly={readOnly}
       activeId={activeId}
       onOpenFile={openFile}
     />

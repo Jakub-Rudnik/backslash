@@ -7,8 +7,10 @@ import {
   DEFAULT_IMAGE_FOLDER,
   deleteFile,
   deleteFolder,
+  getBuiltInStyle,
   getImageFolder,
   getMainFile,
+  getStyleSheet,
   LEGACY_TEXT_FIELD,
   listFiles,
   listFolders,
@@ -17,8 +19,10 @@ import {
   renameFolder,
   replaceFile,
   seedProject,
+  setBuiltInStyle,
   setImageFolder,
   setMainFile,
+  setStyleSheet,
   upsertFile,
   validateFolderPath,
   validatePath,
@@ -316,4 +320,27 @@ test("image folder falls back to img when it or an ancestor is deleted", () => {
 
   deleteFolder(doc, "media");
   expect(getImageFolder(doc)).toBe("img");
+});
+
+test("style: built-in style defaults to default, style sheet must be a .css text file", () => {
+  const doc = new Y.Doc();
+  expect(getBuiltInStyle(doc)).toBe("default");
+  setBuiltInStyle(doc, "serif");
+  expect(getBuiltInStyle(doc)).toBe("serif");
+  projectMap(doc).set("style", "comic-sans");
+  expect(getBuiltInStyle(doc)).toBe("default");
+
+  const css = createFile(doc, "styles/paper.css", "p { color: red }");
+  const md = createFile(doc, "README.md");
+  expect(getStyleSheet(doc)).toBeNull();
+  setStyleSheet(doc, md);
+  expect(getStyleSheet(doc)).toBeNull();
+  setStyleSheet(doc, css);
+  expect(getStyleSheet(doc)?.path).toBe("styles/paper.css");
+  renameFolder(doc, "styles", "theme");
+  expect(getStyleSheet(doc)?.path).toBe("theme/paper.css");
+  deleteFile(doc, css);
+  expect(getStyleSheet(doc)).toBeNull();
+  setStyleSheet(doc, null);
+  expect(projectMap(doc).has("styleSheetId")).toBe(false);
 });

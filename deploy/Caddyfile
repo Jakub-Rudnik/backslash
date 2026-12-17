@@ -18,6 +18,7 @@
 	handle {
 		root * /srv
 		header /assets/* Cache-Control "public, max-age=31536000, immutable"
+		header /assets/* Access-Control-Allow-Origin "*"
 		try_files {path} /index.html
 		file_server
 	}
