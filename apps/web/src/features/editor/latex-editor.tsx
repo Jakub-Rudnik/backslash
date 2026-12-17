@@ -79,6 +79,7 @@ export interface EditorImageUpload {
   getProjectFolders: () => readonly string[];
   getProjectTexSources: () => readonly string[];
   getImageFolder?: () => string;
+  onTexInserted?: (insertedText: string) => void;
 }
 
 type LatexEditorProps = {

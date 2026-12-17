@@ -74,6 +74,7 @@ const SharedBuild = z.object({
 
 const DEFAULT_SOURCE: Record<ProjectType, string> = {
   latex: String.raw`\documentclass{article}
+\usepackage{graphicx}
 \begin{document}
 Hello, \LaTeX!
 \end{document}

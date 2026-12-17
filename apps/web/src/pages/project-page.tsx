@@ -22,6 +22,12 @@ import { BlobViewer } from "@/features/files/blob-viewer";
 import { FileDropZone } from "@/features/files/file-drop-zone";
 import type { FileTreeHandle } from "@/features/files/file-tree";
 import { LatexEditor, type EditorImageUpload, type Reveal } from "@/features/editor/latex-editor";
+import {
+  formatAddToMainLabel,
+  formatMissingPackagesMessage,
+  missingPackages,
+  planPackageInsert,
+} from "@/features/editor/missing-packages";
 import { PdfViewer, type PdfHighlight, type PdfPoint } from "@/features/compile/pdf-viewer";
 import { exportReaderPdf } from "@/features/reader/export-pdf";
 import { ReaderPane } from "@/features/reader/reader-pane";
@@ -61,6 +67,7 @@ import { downloadZip as zipFiles } from "@/features/files/download";
 
 const ZOOM_STEPS = [0.5, 0.75, 1, 1.25, 1.5, 2, 3];
 const DEFAULT_ZOOM_STEP = 2;
+const MISSING_PACKAGES_TOAST_ID = "missing-latex-packages";
 
 function waitForSync(provider: HocuspocusProvider, timeoutMs = 5000): Promise<boolean> {
   if (!provider.hasUnsyncedChanges) return Promise.resolve(true);
@@ -222,6 +229,15 @@ function ProjectEditor({
   const [syncError, setSyncError] = useState<Error | null>(null);
   const mainFile = project.files.find((f) => f.id === project.mainId) ?? null;
   const filePaths = useMemo(() => project.files.map((f) => f.path), [project.files]);
+  const readOnlyRef = useRef(readOnly);
+  useEffect(() => {
+    readOnlyRef.current = readOnly;
+  }, [readOnly]);
+  useEffect(() => {
+    return () => {
+      toast.dismiss(MISSING_PACKAGES_TOAST_ID);
+    };
+  }, [projectId, session]);
   const imageUpload = useMemo<EditorImageUpload>(
     () => ({
       projectId,
@@ -233,8 +249,32 @@ function ProjectEditor({
           .current()
           .flatMap((f) => (f.kind === "text" && isTexFile(f.path) ? [f.text.toJSON()] : [])),
       getImageFolder: () => project.currentImageFolder(),
+      onTexInserted: compiles
+        ? (insertedText) => {
+            const main = project.currentMainFile();
+            if (!main) return;
+            const missing = missingPackages(insertedText, main.text.toJSON());
+            if (missing.length === 0) return;
+            toast.info(formatMissingPackagesMessage(missing), {
+              id: MISSING_PACKAGES_TOAST_ID,
+              duration: 8000,
+              action: {
+                label: formatAddToMainLabel(main.path),
+                onClick: () => {
+                  if (readOnlyRef.current) return;
+                  const currentMain = project.currentMainFile();
+                  if (!currentMain) return;
+                  const source = currentMain.text.toJSON();
+                  const edit = planPackageInsert(missingPackages(insertedText, source), source);
+                  if (!edit) return;
+                  currentMain.text.insert(edit.at, edit.text);
+                },
+              },
+            });
+          }
+        : undefined,
     }),
-    [projectId, project],
+    [compiles, projectId, project],
   );
   const upload = useUpload(projectId, project, (id) => openFile(id));
 

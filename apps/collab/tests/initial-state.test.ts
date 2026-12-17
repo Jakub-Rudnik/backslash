@@ -9,10 +9,12 @@ const load = (state: Uint8Array) => {
   return doc;
 };
 
-test("seeds a new LaTeX project with main.tex", () => {
+test("seeds a new LaTeX project with main.tex loading graphicx", () => {
   const doc = load(ensureProject(null, "latex")!);
   expect(listFiles(doc).map((f) => f.path)).toEqual(["main.tex"]);
-  expect(getMainFile(doc, "latex")?.path).toBe("main.tex");
+  const main = getMainFile(doc, "latex");
+  expect(main?.path).toBe("main.tex");
+  expect(main?.text.toJSON()).toContain("\\usepackage{graphicx}");
 });
 
 test("seeds a new Markdown project with only README.md as its main file", () => {

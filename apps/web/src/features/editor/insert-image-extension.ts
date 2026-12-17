@@ -29,6 +29,7 @@ export interface ImageInsertHost {
   getProjectFolders: () => readonly string[];
   getProjectTexSources: () => readonly string[];
   getImageFolder?: () => string;
+  onTexInserted?: (insertedText: string) => void;
 }
 
 interface PendingAnchor {
@@ -149,6 +150,7 @@ function applyInsert(
   from: number,
   to: number,
   focus: boolean,
+  host: ImageInsertHost,
 ) {
   if (plan.targetType === "md" || plan.tex?.placement !== "inline") {
     if (view.state.selection.main.from === to && !view.state.selection.main.empty) {
@@ -163,6 +165,7 @@ function applyInsert(
       userEvent: "input",
     });
   }
+  if (plan.targetType === "tex") host.onTexInserted?.(template);
   if (focus) view.focus();
 }
 
@@ -249,7 +252,7 @@ async function handleIncomingFiles(
           : null;
     if (!template) return;
 
-    applyInsert(view, plan, template, anchor.from, anchor.to, source === "drop");
+    applyInsert(view, plan, template, anchor.from, anchor.to, source === "drop", host);
   } finally {
     for (const upload of plan.uploads) {
       session.inFlightPaths.delete(upload.path);
@@ -295,7 +298,7 @@ function handleTreeDrop(
   }
   if (!plan.snippet || !plan.targetType) return;
 
-  applyInsert(view, plan, plan.snippet, plan.from, plan.to, true);
+  applyInsert(view, plan, plan.snippet, plan.from, plan.to, true, host);
 }
 
 export function imageDropAttribute(enabled: boolean): Extension {
