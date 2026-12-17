@@ -28,8 +28,13 @@ async function withLegacy(saved: PreferencesPatch) {
   }
 }
 
-async function fetchPreferences() {
-  const preferences = Preferences.parse(await withLegacy(await api.preferences()));
+// An update cancels this query; stop before the legacy migration or the cache write
+// so a stale answer can't overwrite the newer value on the server or on this device.
+async function fetchPreferences({ signal }: { signal: AbortSignal }) {
+  const saved = await api.preferences();
+  signal.throwIfAborted();
+  const preferences = Preferences.parse(await withLegacy(saved));
+  signal.throwIfAborted();
   writeCache(preferences);
   return preferences;
 }
@@ -46,6 +51,8 @@ export function usePreferences() {
 
   const mutation = useMutation({
     mutationKey: MUTATION_KEY,
+    // One request at a time, in order, so the last answer is the newest server state.
+    scope: { id: "preferences" },
     mutationFn: api.updatePreferences,
     onMutate: async (patch) => {
       await queryClient.cancelQueries({ queryKey: QUERY_KEY });
