@@ -33,6 +33,10 @@ _Avoid_: directory
 **Path**:
 Where a file or folder sits in a project, relative to the project root.
 
+**Image folder**:
+The folder that images pasted or dropped into the editor go to: `img/` unless a member picks another; it is the same for every member of the project.
+_Avoid_: assets folder, uploads folder
+
 **Main file**:
 The file a project's document starts from: a `.tex` file a compile starts from, or the `.md` file a Markdown project opens with; each project has exactly one.
 _Avoid_: root file, entry point, main document
