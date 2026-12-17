@@ -7,6 +7,7 @@ import {
   Search01Icon,
   Upload04Icon,
 } from "@hugeicons/core-free-icons";
+import type { ProjectType } from "@backslash/shared";
 import type { IconSvgElement } from "@hugeicons/react";
 import type { ReactNode, Ref } from "react";
 import type { CollabSession, Peer } from "@/features/editor/use-collab";
@@ -19,6 +20,7 @@ import type { ViewId } from "@/features/sidebar/layout-settings";
 
 export interface ViewContext {
   projectId: string;
+  type: ProjectType;
   session: CollabSession | null;
   project: ProjectFiles;
   upload: ReturnType<typeof useUpload>;
@@ -111,7 +113,15 @@ export const VIEWS: SidebarView[] = [
     title: "Outline",
     icon: LeftToRightListBulletIcon,
     actions: () => [],
-    render: (ctx) => <OutlineView session={ctx.session} synced={ctx.synced} openAt={ctx.openAt} />,
+    render: (ctx) => (
+      <OutlineView
+        session={ctx.session}
+        type={ctx.type}
+        activeId={ctx.activeId}
+        synced={ctx.synced}
+        openAt={ctx.openAt}
+      />
+    ),
   },
   {
     id: "search",

@@ -42,7 +42,7 @@ The file a project's document starts from: a `.tex` file a compile starts from, 
 _Avoid_: root file, entry point, main document
 
 **Outline**:
-The headings of a project's document, from parts down to subsubsections, in reading order: those in the main file and in the files it includes.
+The headings of a project's document, in reading order: in a LaTeX project, parts down to subsubsections in the main file and the files it includes; in a Markdown project, the `#` headings of the file in the rendered view.
 _Avoid_: table of contents, TOC, structure
 
 ### Editor

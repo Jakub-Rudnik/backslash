@@ -1,5 +1,5 @@
 import { expect, test } from "vite-plus/test";
-import { buildOutline } from "@/features/outline/outline";
+import { buildMarkdownOutline, buildOutline } from "@/features/outline/outline";
 
 const project = (files: Record<string, string>) => (path: string) => files[path] ?? null;
 
@@ -62,4 +62,35 @@ test("skips commented-out headings and survives include cycles", () => {
 test("joins a title written over several lines", () => {
   const read = project({ "main.tex": "\\section{A long\n   title}" });
   expect(buildOutline("main.tex", read)[0].title).toBe("A long title");
+});
+
+test("lists a Markdown file's headings in order, skipping those in code", () => {
+  const text = [
+    "# Notes",
+    "```md",
+    "# Fenced",
+    "```",
+    "## Setup",
+    "~~~",
+    "## Tilde fenced",
+    "~~~",
+    "    ### Indented code",
+    "> ```",
+    "> # Quoted fence",
+    "> ```",
+    "- item",
+    "",
+    "  ```",
+    "  # Listed fence",
+    "  ```",
+    "###### Deep",
+    "Underlined",
+    "----------",
+  ].join("\n");
+  expect(buildMarkdownOutline("docs/notes.md", text)).toEqual([
+    { level: 1, title: "Notes", path: "docs/notes.md", line: 1 },
+    { level: 2, title: "Setup", path: "docs/notes.md", line: 5 },
+    { level: 6, title: "Deep", path: "docs/notes.md", line: 18 },
+    { level: 2, title: "Underlined", path: "docs/notes.md", line: 19 },
+  ]);
 });

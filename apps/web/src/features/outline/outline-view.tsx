@@ -1,23 +1,37 @@
+import type { ProjectType } from "@backslash/shared";
 import type { CollabSession } from "@/features/editor/use-collab";
 import { useOutline } from "@/features/outline/use-outline";
 
+const EMPTY_MESSAGES: Record<ProjectType, { noHeadings: string; noFile: string }> = {
+  latex: {
+    noHeadings: "No headings yet. Add \\section{…} to the main file or a file it includes.",
+    noFile: "No main file. Add a .tex file to see its headings.",
+  },
+  markdown: {
+    noHeadings: "No headings yet. Add # Heading to the file in the Reader.",
+    noFile: "No Markdown file. Add a .md file to see its headings.",
+  },
+};
+
 export function OutlineView({
   session,
+  type,
+  activeId,
   synced,
   openAt,
 }: {
   session: CollabSession | null;
+  type: ProjectType;
+  activeId: string | null;
   synced: boolean;
   openAt: (fileId: string, line: number) => void;
 }) {
-  const { mainPath, headings } = useOutline(session);
+  const { mainPath, headings } = useOutline(session, type, activeId);
 
   if (!synced || !mainPath || headings.length === 0) {
     let message = "Loading project…";
     if (synced) {
-      message = mainPath
-        ? "No headings yet. Add \\section{…} to the main file or a file it includes."
-        : "No main file. Add a .tex file to see its headings.";
+      message = mainPath ? EMPTY_MESSAGES[type].noHeadings : EMPTY_MESSAGES[type].noFile;
     }
     return <p className="p-3 text-xs text-muted-foreground">{message}</p>;
   }

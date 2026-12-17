@@ -306,6 +306,7 @@ function ProjectEditor({
 
   const viewContext: ViewContext = {
     projectId,
+    type,
     session,
     project,
     upload,
@@ -736,6 +737,8 @@ function ProjectEditor({
       </AppHeader>
       <CommandPalette
         session={session}
+        type={type}
+        activeId={activeId}
         files={project.files}
         commands={paletteCommands}
         openFile={openFile}

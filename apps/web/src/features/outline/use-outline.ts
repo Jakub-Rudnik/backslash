@@ -1,7 +1,13 @@
+import type { ProjectType } from "@backslash/shared";
 import { getMainFile, listFiles } from "@backslash/shared/doc";
 import type { CollabSession } from "@/features/editor/use-collab";
 import { useDocValue } from "@/features/editor/use-doc-value";
-import { buildOutline, type OutlineHeading } from "@/features/outline/outline";
+import {
+  buildMarkdownOutline,
+  buildOutline,
+  type OutlineHeading,
+} from "@/features/outline/outline";
+import { readerFile } from "@/features/reader/reader-file";
 
 export interface OutlineEntry extends OutlineHeading {
   fileId: string;
@@ -12,7 +18,15 @@ export type Outline = { mainPath: string | null; headings: OutlineEntry[] };
 
 const EMPTY: Outline = { mainPath: null, headings: [] };
 
-function readOutline(session: CollabSession): Outline {
+function toEntries(headings: OutlineHeading[], fileId: (path: string) => string | undefined) {
+  const top = Math.min(...headings.map((h) => h.level));
+  return headings.flatMap((h): OutlineEntry[] => {
+    const id = fileId(h.path);
+    return id ? [{ ...h, fileId: id, depth: h.level - top }] : [];
+  });
+}
+
+function readLatexOutline(session: CollabSession): Outline {
   const files = listFiles(session.doc);
   const main = getMainFile(session.doc, "latex", files);
   if (!main) return EMPTY;
@@ -21,17 +35,31 @@ function readOutline(session: CollabSession): Outline {
     const file = byPath.get(path);
     return file?.kind === "text" ? file.text.toJSON() : null;
   };
-  const headings = buildOutline(main.path, readFile);
-  const top = Math.min(...headings.map((h) => h.level));
   return {
     mainPath: main.path,
-    headings: headings.flatMap((h) => {
-      const file = byPath.get(h.path);
-      return file ? [{ ...h, fileId: file.id, depth: h.level - top }] : [];
-    }),
+    headings: toEntries(buildOutline(main.path, readFile), (path) => byPath.get(path)?.id),
   };
 }
 
-export function useOutline(session: CollabSession | null): Outline {
-  return useDocValue(session, readOutline, EMPTY);
+function readMarkdownOutline(session: CollabSession, activeId: string | null): Outline {
+  const file = readerFile(session.doc, activeId);
+  if (!file) return EMPTY;
+  return {
+    mainPath: file.path,
+    headings: toEntries(buildMarkdownOutline(file.path, file.text.toJSON()), () => file.id),
+  };
+}
+
+export function useOutline(
+  session: CollabSession | null,
+  type: ProjectType,
+  activeId: string | null,
+): Outline {
+  const markdown = type === "markdown";
+  return useDocValue(
+    session,
+    (s) => (markdown ? readMarkdownOutline(s, activeId) : readLatexOutline(s)),
+    EMPTY,
+    markdown ? activeId : null,
+  );
 }
