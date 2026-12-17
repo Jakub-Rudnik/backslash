@@ -90,6 +90,7 @@ export function useProjectFiles(session: CollabSession | null, type: ProjectType
       current: () => listFiles(doc()),
       currentFolders: () => listFolders(doc()),
       currentImageFolder: () => getImageFolder(doc()),
+      currentMainFile: () => (session ? getMainFile(session.doc, type) : null),
       rename: (id: string, path: string) => renameFile(doc(), id, path),
       remove: (id: string) => deleteFile(doc(), id),
       createFolder: (path: string) => createFolder(doc(), path),
