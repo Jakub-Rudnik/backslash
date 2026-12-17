@@ -1,6 +1,6 @@
 import { and, eq } from "drizzle-orm";
 import type { Db } from "./client.ts";
-import { projectMembers } from "./schema/index.ts";
+import { projectMembers, projects } from "./schema/index.ts";
 
 export type ProjectRole = "owner" | "editor" | "viewer";
 
@@ -25,4 +25,12 @@ export async function getProjectRole(
     .where(and(eq(projectMembers.projectId, projectId), eq(projectMembers.userId, userId)))
     .limit(1);
   return row?.role ?? null;
+}
+
+export async function getProjectType(db: Db, projectId: string) {
+  const [row] = await db
+    .select({ type: projects.kind })
+    .from(projects)
+    .where(eq(projects.id, projectId));
+  return row?.type ?? null;
 }

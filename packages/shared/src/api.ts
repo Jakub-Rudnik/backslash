@@ -6,8 +6,10 @@ const ProjectRole = z.enum(["owner", "editor", "viewer"]);
 const GrantableRole = z.enum(["editor", "viewer"]);
 
 const ProjectName = z.string().trim().min(1).max(100);
+const ProjectType = z.enum(["latex", "markdown"]);
 
-const CreateProject = z.object({ name: ProjectName });
+const CreateProject = z.object({ name: ProjectName, type: ProjectType.default("latex") });
+const DuplicateProject = z.object({ name: ProjectName });
 const UpdateProject = z.object({ name: ProjectName });
 const UpdateMember = z.object({ role: GrantableRole });
 const CreateInvite = z.object({ role: GrantableRole });
@@ -17,6 +19,7 @@ const ErrorResponse = z.object({ error: z.string() });
 const ProjectSummary = z.object({
   id: z.string(),
   name: z.string(),
+  type: ProjectType,
   role: ProjectRole,
   ownerName: z.string(),
   updatedAt: z.string(),
@@ -136,6 +139,7 @@ const AdminProjectPage = z.object({
 });
 
 type ProjectRole = z.infer<typeof ProjectRole>;
+type ProjectType = z.infer<typeof ProjectType>;
 type GrantableRole = z.infer<typeof GrantableRole>;
 type ErrorResponse = z.infer<typeof ErrorResponse>;
 type ProjectSummary = z.infer<typeof ProjectSummary>;
@@ -173,6 +177,7 @@ export {
   CreatedProject,
   CreateInvite,
   CreateProject,
+  DuplicateProject,
   ErrorResponse,
   GrantableRole,
   InvitePreview,
@@ -181,6 +186,7 @@ export {
   ProjectName,
   ProjectRole,
   ProjectSummary,
+  ProjectType,
   ServerConfig,
   UpdateAdminUser,
   UpdateMember,

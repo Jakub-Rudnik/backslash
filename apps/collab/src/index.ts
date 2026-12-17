@@ -124,12 +124,11 @@ const server = new Server<ConnectionContext>({
   extensions: [
     new Database({
       fetch: async ({ documentName }) => {
-        const existing = await store.load(documentName);
-        if (!existing && !(await store.projectExists(documentName))) {
-          throw new ProjectNotFoundError(documentName);
-        }
+        const project = await store.load(documentName);
+        if (!project) throw new ProjectNotFoundError(documentName);
+        const existing = project.data;
         if (existing) checkSize(documentName, existing);
-        const seeded = ensureProject(existing);
+        const seeded = ensureProject(existing, project.type);
         if (!seeded) return existing;
         await store.save(documentName, seeded);
         return seeded;

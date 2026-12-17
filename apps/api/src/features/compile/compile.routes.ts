@@ -1,4 +1,4 @@
-import { projects, type Db } from "@backslash/db";
+import { getProjectType, projects, type Db } from "@backslash/db";
 import { BlobHash, type CompileStarted } from "@backslash/shared";
 import { eq } from "drizzle-orm";
 import type { FastifyInstance } from "fastify";
@@ -52,6 +52,13 @@ export async function compileRoutes(
   app.post("/projects/:id/compile", async (req, reply) => {
     const access = await requireProject(db, req, reply, "viewer");
     if (!access) return reply;
+    const type = await getProjectType(db, access.projectId);
+    if (!type) return reply.code(404).send({ error: "Project not found" });
+    if (type === "markdown") {
+      return reply
+        .code(409)
+        .send({ error: "Markdown projects aren't compiled, export them instead" });
+    }
     if (!(await rateLimit(limits, req, reply, "compile"))) return reply;
     const { id, name } = access.user;
     const seq = await scheduler.request(access.projectId, { id, name });

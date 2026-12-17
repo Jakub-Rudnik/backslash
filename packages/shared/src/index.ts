@@ -1,4 +1,5 @@
 import * as z from "zod";
+import type { ProjectType } from "./api.ts";
 import { FilePath, findPathConflict, isTexFile } from "./paths.ts";
 
 const COMPILE_QUEUE = "compile";
@@ -71,11 +72,14 @@ const SharedBuild = z.object({
   at: z.number(),
 });
 
-const DEFAULT_SOURCE = String.raw`\documentclass{article}
+const DEFAULT_SOURCE: Record<ProjectType, string> = {
+  latex: String.raw`\documentclass{article}
 \begin{document}
 Hello, \LaTeX!
 \end{document}
-`;
+`,
+  markdown: "# Hello, Markdown!\n",
+};
 
 type TextFile = z.infer<typeof TextFile>;
 type BlobFile = z.infer<typeof BlobFile>;

@@ -56,7 +56,7 @@ async function createProject(...blobs: string[]) {
     id: string;
   }>();
   const doc = new Y.Doc();
-  seedProject(doc, "\\documentclass{article}");
+  seedProject(doc, "latex", "\\documentclass{article}");
   for (const content of blobs) {
     expect((await upload(id, content)).statusCode).toBe(200);
     createBlobFile(doc, `${sha256(content).slice(0, 8)}.png`, sha256(content), content.length);

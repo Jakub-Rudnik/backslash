@@ -1,6 +1,7 @@
 import {
   CreateInvite,
   CreateProject,
+  DuplicateProject,
   UpdateMember,
   UpdateProject,
   type CreatedInvite,
@@ -10,7 +11,15 @@ import {
   type ProjectMember,
   type ProjectSummary,
 } from "@backslash/shared";
-import { higherRole, projectInvites, projectMembers, projects, user, type Db } from "@backslash/db";
+import {
+  getProjectType,
+  higherRole,
+  projectInvites,
+  projectMembers,
+  projects,
+  user,
+  type Db,
+} from "@backslash/db";
 import { and, desc, eq, gt } from "drizzle-orm";
 import type { FastifyInstance, FastifyReply } from "fastify";
 import { createHash, randomBytes } from "node:crypto";
@@ -60,6 +69,7 @@ export async function projectRoutes(
       .select({
         id: projects.id,
         name: projects.name,
+        type: projects.kind,
         role: projectMembers.role,
         ownerName: user.name,
         updatedAt: projects.updatedAt,
@@ -82,7 +92,9 @@ export async function projectRoutes(
     if (quotaError) return reply.code(403).send({ error: quotaError });
     const id = newId();
     await db.transaction(async (tx) => {
-      await tx.insert(projects).values({ id, name: body.data.name, ownerId: me.id });
+      await tx
+        .insert(projects)
+        .values({ id, name: body.data.name, kind: body.data.type, ownerId: me.id });
       await tx.insert(projectMembers).values({ projectId: id, userId: me.id, role: "owner" });
     });
     return reply.code(201).send({ id });
@@ -91,17 +103,20 @@ export async function projectRoutes(
   app.post("/projects/:id/duplicate", async (req, reply) => {
     const access = await requireProject(db, req, reply, "viewer");
     if (!access) return reply;
-    const body = CreateProject.safeParse(req.body);
+    const body = DuplicateProject.safeParse(req.body);
     if (!body.success) return badRequest(reply, body.error);
     if (!(await rateLimit(limits, req, reply, "createProject"))) return reply;
     const me = access.user;
     const quotaError = await projectQuotaError(me.id);
     if (quotaError) return reply.code(403).send({ error: quotaError });
+    const type = await getProjectType(db, access.projectId);
+    if (!type) return reply.code(404).send({ error: "Project not found" });
 
     try {
       const id = newId();
       await duplicateProject(db, quotas, {
         id,
+        type,
         sourceId: access.projectId,
         ownerId: me.id,
         name: body.data.name,
@@ -122,6 +137,7 @@ export async function projectRoutes(
       .select({
         id: projects.id,
         name: projects.name,
+        type: projects.kind,
         ownerName: user.name,
         updatedAt: projects.updatedAt,
       })

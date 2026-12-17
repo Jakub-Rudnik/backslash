@@ -19,12 +19,14 @@ const bytea = customType<{ data: Uint8Array; driverData: Buffer }>({
 const createdAt = () => timestamp("created_at", { withTimezone: true }).notNull().defaultNow();
 
 export const projectRole = pgEnum("project_role", ["owner", "editor", "viewer"]);
+export const projectType = pgEnum("project_type", ["latex", "markdown"]);
 
 export const projects = pgTable(
   "projects",
   {
     id: text("id").primaryKey(),
     name: text("name").notNull(),
+    kind: projectType("kind").notNull().default("latex"),
     ownerId: text("owner_id")
       .notNull()
       .references(() => user.id, { onDelete: "cascade" }),

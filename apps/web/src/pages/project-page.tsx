@@ -2,6 +2,7 @@ import {
   isTexFile,
   type CompileError,
   type ProjectRole,
+  type ProjectType,
   type ProjectSummary,
 } from "@backslash/shared";
 import type { HocuspocusProvider } from "@hocuspocus/provider";
@@ -103,6 +104,7 @@ export function ProjectPage() {
       key={projectId}
       projectId={projectId}
       name={project.data.name}
+      type={project.data.type}
       role={project.data.role}
     />
   );
@@ -186,10 +188,12 @@ function ProjectTitle({
 function ProjectEditor({
   projectId,
   name,
+  type,
   role,
 }: {
   projectId: string;
   name: string;
+  type: ProjectType;
   role: ProjectRole;
 }) {
   const account = useAccount();
@@ -197,7 +201,7 @@ function ProjectEditor({
   const { session, status, synced, denied, me, peers, setCompiling, setActiveFile } = collab;
   const readOnly = collab.readOnly ?? role === "viewer";
   const build = useSharedBuild(session);
-  const project = useProjectFiles(session);
+  const project = useProjectFiles(session, type);
   const { preferences, update: updatePreferences } = usePreferences();
   const tabs = useTabs({
     projectId,

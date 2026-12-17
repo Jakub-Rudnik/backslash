@@ -28,7 +28,7 @@ export async function buildCompileRequest(
   const doc = new Y.Doc();
   Y.applyUpdate(doc, state);
   const docFiles = listFiles(doc);
-  const main = getMainFile(doc, docFiles);
+  const main = getMainFile(doc, "latex", docFiles);
   const files = docFiles.map((f): ProjectFile =>
     f.kind === "text" ? { path: f.path, content: f.text.toJSON() } : { path: f.path, hash: f.hash },
   );

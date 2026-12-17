@@ -73,6 +73,10 @@ function isTexFile(path: string) {
   return path.endsWith(".tex");
 }
 
+function isMarkdownFile(path: string) {
+  return path.endsWith(".md");
+}
+
 function extension(path: string) {
   const name = path.slice(path.lastIndexOf("/") + 1);
   const dot = name.lastIndexOf(".");
@@ -128,6 +132,7 @@ export {
   extension,
   FilePath,
   findPathConflict,
+  isMarkdownFile,
   isTexFile,
   isTextPath,
   MAX_PATH_LENGTH,
