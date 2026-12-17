@@ -1,4 +1,3 @@
-import { isTexFile } from "@backslash/shared";
 import { isInFolder, parentDir, type DocFile } from "@backslash/shared/doc";
 import {
   ArrowDown01Icon,
@@ -746,7 +745,7 @@ export function FileTree({
           Rename
         </DropdownMenuItem>
         {renderMoveTo([target])}
-        {isTexFile(target.path) && !isMain && (
+        {project.canBeMain(target.path) && !isMain && (
           <DropdownMenuItem onClick={() => project.setMain(target.id)}>
             <HugeiconsIcon icon={StarIcon} />
             Set as main file

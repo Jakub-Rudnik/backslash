@@ -16,6 +16,7 @@ import {
   ServerConfig,
   UploadedBlob,
   type GrantableRole,
+  type ProjectType,
   type UpdateAdminUser,
 } from "@backslash/shared";
 import * as z from "zod";
@@ -62,7 +63,8 @@ export const api = {
 
   projects: () => call(z.array(ProjectSummary), "GET", "/projects"),
   project: (id: string) => call(ProjectSummary, "GET", project(id)),
-  createProject: (name: string) => call(CreatedProject, "POST", "/projects", { name }),
+  createProject: (name: string, type: ProjectType) =>
+    call(CreatedProject, "POST", "/projects", { name, type }),
   duplicateProject: (id: string, name: string) =>
     call(CreatedProject, "POST", `${project(id)}/duplicate`, { name }),
   renameProject: async (id: string, name: string) => {

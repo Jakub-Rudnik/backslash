@@ -22,6 +22,7 @@
   --color-chart-2: var(--chart-2);
   --color-chart-1: var(--chart-1);
   --color-brand: var(--brand);
+  --color-brand-foreground: var(--brand-foreground);
   --color-ring: var(--ring);
   --color-input: var(--input);
   --color-border: var(--border);
@@ -75,6 +76,7 @@
   --chart-5: oklch(0.286 0.016 107.4);
   --radius: 0.625rem;
   --brand: oklch(0.7 0.15 118);
+  --brand-foreground: oklch(0.153 0.006 107.1);
   --sidebar: oklch(0.988 0.003 106.5);
   --sidebar-foreground: oklch(0.153 0.006 107.1);
   --sidebar-primary: oklch(0.228 0.013 107.4);
@@ -102,6 +104,7 @@
   --accent-foreground: oklch(0.988 0.003 106.5);
   --destructive: oklch(0.704 0.191 22.216);
   --brand: oklch(0.86 0.17 118);
+  --brand-foreground: oklch(0.153 0.006 107.1);
   --border: oklch(1 0 0 / 10%);
   --input: oklch(1 0 0 / 15%);
   --ring: oklch(0.58 0.031 107.3);
@@ -118,6 +121,16 @@
   --sidebar-accent-foreground: oklch(0.988 0.003 106.5);
   --sidebar-border: oklch(1 0 0 / 10%);
   --sidebar-ring: oklch(0.58 0.031 107.3);
+}
+
+[data-project-type="markdown"] {
+  --brand: oklch(0.52 0.2 272);
+  --brand-foreground: oklch(1 0 0);
+}
+
+.dark [data-project-type="markdown"] {
+  --brand: oklch(0.74 0.14 272);
+  --brand-foreground: oklch(0.153 0.006 107.1);
 }
 
 @layer base {

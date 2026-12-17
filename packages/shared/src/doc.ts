@@ -76,13 +76,17 @@ function keepParentFolder(doc: Y.Doc, path: string) {
   if (dir && !foldersMap(doc).has(dir)) foldersMap(doc).set(dir, true);
 }
 
+function canBeMainFile(type: ProjectType, path: string): boolean {
+  return IS_MAIN_FILE[type](path);
+}
+
 function getMainFile(
   doc: Y.Doc,
   type: ProjectType,
   files: DocFile[] = listFiles(doc),
 ): DocTextFile | null {
   const candidates = files.filter(
-    (f): f is DocTextFile => f.kind === "text" && IS_MAIN_FILE[type](f.path),
+    (f): f is DocTextFile => f.kind === "text" && canBeMainFile(type, f.path),
   );
   const chosen = projectMap(doc).get("mainFileId");
   return (
@@ -289,6 +293,7 @@ function writeBuild(doc: Y.Doc, build: SharedBuild) {
 }
 
 export {
+  canBeMainFile,
   createBlobFile,
   createFile,
   createFolder,
