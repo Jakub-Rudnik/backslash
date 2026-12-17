@@ -4,14 +4,13 @@ import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { useLayoutSettings } from "@/features/sidebar/layout-settings";
 
-const PANES = [
-  { value: "code", label: "Code", icon: SourceCodeIcon },
-  { value: "pdf", label: "PDF", icon: FileViewIcon },
-] as const;
-
-export function LayoutToggles() {
+export function LayoutToggles({ outputLabel = "PDF" }: { outputLabel?: string }) {
   const { settings, update } = useLayoutSettings();
-  const shown = PANES.filter((p) => (p.value === "code" ? settings.showCode : settings.showPdf));
+  const panes = [
+    { value: "code", label: "Code", icon: SourceCodeIcon },
+    { value: "pdf", label: outputLabel, icon: FileViewIcon },
+  ] as const;
+  const shown = panes.filter((p) => (p.value === "code" ? settings.showCode : settings.showPdf));
 
   return (
     <ToggleGroup
@@ -26,7 +25,7 @@ export function LayoutToggles() {
         update({ showCode: value.includes("code"), showPdf: value.includes("pdf") });
       }}
     >
-      {PANES.map((p) => {
+      {panes.map((p) => {
         const on = shown.includes(p);
         return (
           <Tooltip key={p.value}>

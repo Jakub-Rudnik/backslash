@@ -23,6 +23,7 @@ import { FileDropZone } from "@/features/files/file-drop-zone";
 import type { FileTreeHandle } from "@/features/files/file-tree";
 import { LatexEditor, type EditorImageUpload, type Reveal } from "@/features/editor/latex-editor";
 import { PdfViewer, type PdfHighlight, type PdfPoint } from "@/features/compile/pdf-viewer";
+import { ReaderPane } from "@/features/reader/reader-pane";
 import { useSynctex } from "@/features/compile/use-synctex";
 import { FullPageMessage } from "@/features/auth/require-auth";
 import { useAccount } from "@/features/auth/account";
@@ -202,6 +203,7 @@ function ProjectEditor({
   const { session, status, synced, denied, me, peers, setCompiling, setActiveFile } = collab;
   const readOnly = collab.readOnly ?? role === "viewer";
   const compiles = type === "latex";
+  const outputLabel = compiles ? "PDF" : "Reader";
   const build = useSharedBuild(session);
   const project = useProjectFiles(session, type);
   const { preferences, update: updatePreferences } = usePreferences();
@@ -446,7 +448,11 @@ function ProjectEditor({
       ...(sidebar.phone
         ? [
             { id: "show-code", title: "Show code", run: () => sidebar.setPhoneTab("code") },
-            { id: "show-pdf", title: "Show PDF", run: () => sidebar.setPhoneTab("pdf") },
+            {
+              id: "show-pdf",
+              title: `Show ${outputLabel}`,
+              run: () => sidebar.setPhoneTab("pdf"),
+            },
           ]
         : [
             {
@@ -459,7 +465,7 @@ function ProjectEditor({
             },
             {
               id: "toggle-pdf",
-              title: layout.showPdf ? "Hide PDF" : "Show PDF",
+              title: layout.showPdf ? `Hide ${outputLabel}` : `Show ${outputLabel}`,
               run: () =>
                 updateLayout(
                   layout.showPdf ? { showPdf: false, showCode: true } : { showPdf: true },
@@ -541,7 +547,9 @@ function ProjectEditor({
             lineWrap={preferences.lineWrap}
             onLineWrapChange={(lineWrap) => updatePreferences({ lineWrap })}
             onJumpToPdf={
-              isTexFile(file.path) ? (line) => void jumpToPdf(file.path, line) : undefined
+              compiles && isTexFile(file.path)
+                ? (line) => void jumpToPdf(file.path, line)
+                : undefined
             }
             jumpToPdfDisabled={!synctex.available}
             onError={(msg) => toast.error(msg)}
@@ -675,6 +683,12 @@ function ProjectEditor({
     </>
   );
 
+  const rightPane = compiles ? (
+    pdfPane
+  ) : (
+    <ReaderPane session={session} synced={synced} activeId={activeId} />
+  );
+
   return (
     <FileDropZone
       readOnly={readOnly}
@@ -703,7 +717,7 @@ function ProjectEditor({
         <ProjectTitle projectId={projectId} name={name} canRename={role === "owner"} />
         {readOnly && <Badge variant="secondary">Read-only</Badge>}
         <div className="flex-1" />
-        {!sidebar.phone && <LayoutToggles />}
+        {!sidebar.phone && <LayoutToggles outputLabel={outputLabel} />}
         <CollabStatus status={status} me={me} peers={peers} />
         <ShareDialog
           projectId={projectId}
@@ -732,10 +746,15 @@ function ProjectEditor({
               {codePane}
             </div>
             <div className={cn("flex h-full flex-col", sidebar.phoneTab !== "pdf" && "hidden")}>
-              {pdfPane}
+              {rightPane}
             </div>
           </div>
-          <PhoneTabs view={sidebarView} tab={sidebar.phoneTab} onSelect={sidebar.setPhoneTab} />
+          <PhoneTabs
+            view={sidebarView}
+            tab={sidebar.phoneTab}
+            onSelect={sidebar.setPhoneTab}
+            outputLabel={outputLabel}
+          />
         </>
       ) : (
         <div className="flex min-h-0 flex-1">
@@ -798,7 +817,7 @@ function ProjectEditor({
             {layout.showCode && layout.showPdf && <ResizableHandle withHandle />}
             {layout.showPdf && (
               <ResizablePanel id="pdf" className="flex flex-col">
-                {pdfPane}
+                {rightPane}
               </ResizablePanel>
             )}
           </ResizablePanelGroup>
