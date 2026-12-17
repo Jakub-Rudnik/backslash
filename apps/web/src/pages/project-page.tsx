@@ -1,4 +1,9 @@
-import type { CompileError, ProjectRole, ProjectSummary } from "@backslash/shared";
+import {
+  isTexFile,
+  type CompileError,
+  type ProjectRole,
+  type ProjectSummary,
+} from "@backslash/shared";
 import type { HocuspocusProvider } from "@hocuspocus/provider";
 import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
@@ -15,8 +20,8 @@ import { BlobViewer } from "@/features/files/blob-viewer";
 import { FileDropZone } from "@/features/files/file-drop-zone";
 import type { FileTreeHandle } from "@/features/files/file-tree";
 import { LatexEditor, type Reveal } from "@/features/editor/latex-editor";
-import { PdfViewer, type PdfPoint } from "@/features/compile/pdf-viewer";
-import { useSourceLookup } from "@/features/compile/use-source-lookup";
+import { PdfViewer, type PdfHighlight, type PdfPoint } from "@/features/compile/pdf-viewer";
+import { useSynctex } from "@/features/compile/use-synctex";
 import { FullPageMessage } from "@/features/auth/require-auth";
 import { useAccount } from "@/features/auth/account";
 import { ShareDialog } from "@/features/sharing/share-dialog";
@@ -292,11 +297,25 @@ function ProjectEditor({
   const fileForError = (e: CompileError) =>
     e.file ? project.files.find((f) => f.path === e.file) : undefined;
 
-  const lookupSource = useSourceLookup(projectId, build.pdf);
+  const synctex = useSynctex(projectId, build.pdf);
+  const [pdfHighlight, setPdfHighlight] = useState<PdfHighlight | null>(null);
   async function openSourceAt(point: PdfPoint) {
-    const source = await lookupSource(point, (path) => project.files.some((f) => f.path === path));
+    const source = await synctex.sourceAt(point, (path) =>
+      project.files.some((f) => f.path === path),
+    );
     const file = source && project.files.find((f) => f.path === source.file);
     if (file && source) openAt(file.id, source.line);
+  }
+
+  async function jumpToPdf(file: string, line: number) {
+    const spot = await synctex.spotFor(file, line);
+    if (!spot) {
+      upload.report("No matching location in PDF");
+      return;
+    }
+    if (sidebar.phone) sidebar.setPhoneTab("pdf");
+    else updateLayout({ showPdf: true });
+    setPdfHighlight((prev) => ({ ...spot, key: (prev?.key ?? 0) + 1 }));
   }
 
   function openAt(id: string, line: number) {
@@ -494,6 +513,11 @@ function ProjectEditor({
             dark={theme === "dark"}
             lineWrap={preferences.lineWrap}
             onLineWrapChange={(lineWrap) => updatePreferences({ lineWrap })}
+            onJumpToPdf={
+              isTexFile(file.path) ? (line) => void jumpToPdf(file.path, line) : undefined
+            }
+            jumpToPdfDisabled={!synctex.available}
+            onError={upload.report}
             active={file.id === activeId}
             focusKey={focusKey}
             position={tabs.positionOf(file.id)}
@@ -612,6 +636,7 @@ function ProjectEditor({
       <PdfViewer
         url={pdf}
         zoom={ZOOM_STEPS[zoomStep]}
+        highlight={pdfHighlight}
         onDoubleClickPoint={(point) => void openSourceAt(point)}
         className={cn(
           "min-h-0 flex-1 overflow-auto bg-muted p-4 transition-opacity",
