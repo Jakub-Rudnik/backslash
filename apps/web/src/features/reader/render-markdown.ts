@@ -3,6 +3,7 @@ import type { Element, Root } from "hast";
 import type { Schema } from "hast-util-sanitize";
 import latex from "highlight.js/lib/languages/latex";
 import { common } from "lowlight";
+import type { Root as MdastRoot } from "mdast";
 import { toString } from "mdast-util-to-string";
 import rehypeHighlight from "rehype-highlight";
 import rehypeKatex from "rehype-katex";
@@ -303,8 +304,7 @@ function annotateTargets(tree: Root, options?: RenderMarkdownOptions): string[] 
   return [...imagePaths];
 }
 
-export function renderMarkdown(source: string, options?: RenderMarkdownOptions): RenderedMarkdown {
-  const mdast = processor.parse(source);
+function headingsOf(mdast: MdastRoot): MarkdownHeading[] {
   const headings: MarkdownHeading[] = [];
   visit(mdast, "heading", (node) => {
     const title = toString(node, { includeHtml: false }).replace(/\s+/g, " ").trim();
@@ -315,6 +315,16 @@ export function renderMarkdown(source: string, options?: RenderMarkdownOptions):
       line: node.position?.start.line ?? 1,
     });
   });
+  return headings;
+}
+
+export function markdownHeadings(source: string): MarkdownHeading[] {
+  return headingsOf(processor.parse(source));
+}
+
+export function renderMarkdown(source: string, options?: RenderMarkdownOptions): RenderedMarkdown {
+  const mdast = processor.parse(source);
+  const headings = headingsOf(mdast);
   const tree = processor.runSync(mdast);
   const imagePaths = annotateTargets(tree, options);
   return {

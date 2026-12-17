@@ -1,5 +1,4 @@
-import { isMarkdownFile } from "@backslash/shared";
-import { getMainFile, listFiles, type DocFile } from "@backslash/shared/doc";
+import type { DocFile } from "@backslash/shared/doc";
 import { Image01Icon, ImageNotFound01Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { useQueries } from "@tanstack/react-query";
@@ -18,6 +17,7 @@ import { Fragment, jsx, jsxs } from "react/jsx-runtime";
 import type { CollabSession } from "@/features/editor/use-collab";
 import { useDocValue } from "@/features/editor/use-doc-value";
 import { previewType } from "@/features/files/mime";
+import { readerFile } from "@/features/reader/reader-file";
 import { renderMarkdown } from "@/features/reader/render-markdown";
 import { fetchBlob } from "@/lib/api";
 import "@/features/reader/reader.css";
@@ -74,12 +74,7 @@ function blobKey(projectId: string, hash: string, mime: string): string {
 }
 
 function readMarkdownSource(session: CollabSession, activeId: string | null): ReaderSource {
-  const files = listFiles(session.doc);
-  const active = files.find((f) => f.id === activeId);
-  const target =
-    active?.kind === "text" && isMarkdownFile(active.path)
-      ? active
-      : getMainFile(session.doc, "markdown", files);
+  const target = readerFile(session.doc, activeId);
   if (!target) return EMPTY_SOURCE;
   return { path: target.path, text: target.text.toJSON() };
 }

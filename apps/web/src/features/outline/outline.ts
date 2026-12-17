@@ -1,3 +1,5 @@
+import { markdownHeadings } from "@/features/reader/render-markdown";
+
 export interface OutlineHeading {
   level: number;
   title: string;
@@ -78,4 +80,8 @@ export function buildOutline(
   };
   visit(mainPath);
   return headings;
+}
+
+export function buildMarkdownOutline(path: string, text: string): OutlineHeading[] {
+  return markdownHeadings(text).map((h) => ({ ...h, path }));
 }

@@ -1,3 +1,4 @@
+import type { ProjectType } from "@backslash/shared";
 import type { DocFile } from "@backslash/shared/doc";
 import { Dialog as DialogPrimitive } from "@base-ui/react/dialog";
 import { cn } from "cn";
@@ -47,6 +48,8 @@ const PLACEHOLDERS: Record<PaletteMode, string> = {
 
 interface PaletteSources {
   session: CollabSession | null;
+  type: ProjectType;
+  activeId: string | null;
   files: DocFile[];
   openFile: (id: string) => void;
   openAt: (id: string, line: number) => void;
@@ -58,6 +61,8 @@ interface BodyProps extends PaletteSources {
 
 function PaletteBody({
   session,
+  type,
+  activeId,
   files,
   commands,
   openFile,
@@ -71,7 +76,7 @@ function PaletteBody({
   choose: (item: Item) => void;
 }) {
   const { mode, query } = parsePaletteInput(input);
-  const outline = useOutline(mode === "headings" ? session : null);
+  const outline = useOutline(mode === "headings" ? session : null, type, activeId);
 
   let items: Item[];
   if (mode === "commands") {
