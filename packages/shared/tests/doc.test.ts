@@ -4,16 +4,20 @@ import {
   createBlobFile,
   createFile,
   createFolder,
+  DEFAULT_IMAGE_FOLDER,
   deleteFile,
   deleteFolder,
+  getImageFolder,
   getMainFile,
   LEGACY_TEXT_FIELD,
   listFiles,
   listFolders,
+  projectMap,
   renameFile,
   renameFolder,
   replaceFile,
   seedProject,
+  setImageFolder,
   setMainFile,
   upsertFile,
   validateFolderPath,
@@ -244,4 +248,68 @@ test("concurrent folder and file with the same path: the file wins", () => {
   Y.applyUpdate(a, Y.encodeStateAsUpdate(b));
   expect(listFolders(a)).toEqual(["keep"]);
   expect(listFiles(a).map((f) => f.path)).toEqual(["notes"]);
+});
+
+test("image folder defaults to img, can be set, and ignores malformed values", () => {
+  const doc = new Y.Doc();
+  expect(DEFAULT_IMAGE_FOLDER).toBe("img");
+  expect(getImageFolder(doc)).toBe("img");
+
+  setImageFolder(doc, "figures");
+  expect(getImageFolder(doc)).toBe("figures");
+
+  setImageFolder(doc, "assets/diagrams");
+  expect(getImageFolder(doc)).toBe("assets/diagrams");
+
+  expect(() => setImageFolder(doc, "../evil")).toThrow();
+  expect(() => setImageFolder(doc, "")).toThrow();
+  expect(getImageFolder(doc)).toBe("assets/diagrams");
+
+  projectMap(doc).set("imageFolder", "../evil");
+  expect(getImageFolder(doc)).toBe("img");
+  projectMap(doc).set("imageFolder", 42);
+  expect(getImageFolder(doc)).toBe("img");
+});
+
+test("image folder follows rename and move of itself or an ancestor", () => {
+  const doc = new Y.Doc();
+  createFolder(doc, "img");
+  renameFolder(doc, "img", "photos");
+  expect(getImageFolder(doc)).toBe("photos");
+
+  createFolder(doc, "ch1");
+  renameFolder(doc, "photos", "ch1/photos");
+  expect(getImageFolder(doc)).toBe("ch1/photos");
+
+  createFolder(doc, "ch10");
+  renameFolder(doc, "ch10", "ch20");
+  expect(getImageFolder(doc)).toBe("ch1/photos");
+
+  renameFolder(doc, "ch1", "part1");
+  expect(getImageFolder(doc)).toBe("part1/photos");
+
+  createFolder(doc, "archive");
+  renameFolder(doc, "part1", "archive/part1");
+  expect(getImageFolder(doc)).toBe("archive/part1/photos");
+});
+
+test("image folder falls back to img when it or an ancestor is deleted", () => {
+  const doc = new Y.Doc();
+  createFolder(doc, "figures");
+  setImageFolder(doc, "figures");
+  createFolder(doc, "other");
+  deleteFolder(doc, "other");
+  expect(getImageFolder(doc)).toBe("figures");
+
+  deleteFolder(doc, "figures");
+  expect(getImageFolder(doc)).toBe("img");
+
+  createFolder(doc, "media/sub/pics");
+  setImageFolder(doc, "media/sub/pics");
+  createFolder(doc, "media2");
+  deleteFolder(doc, "media2");
+  expect(getImageFolder(doc)).toBe("media/sub/pics");
+
+  deleteFolder(doc, "media");
+  expect(getImageFolder(doc)).toBe("img");
 });

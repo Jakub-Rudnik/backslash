@@ -11,6 +11,7 @@ import {
   Folder01Icon,
   FolderAddIcon,
   FolderMoveToIcon,
+  Image01Icon,
   MoreHorizontalIcon,
   PencilEdit01Icon,
   StarIcon,
@@ -696,6 +697,7 @@ export function FileTree({
     }
     if (target.kind === "folder") {
       const hasMain = mainPath !== null && isInFolder(mainPath, target.path);
+      const isImageFolder = target.path === project.imageFolder;
       return (
         <>
           <DropdownMenuItem onClick={() => startCreate("create", target.path)}>
@@ -718,6 +720,12 @@ export function FileTree({
             Rename
           </DropdownMenuItem>
           {renderMoveTo([target])}
+          {!isImageFolder && (
+            <DropdownMenuItem onClick={() => project.setImageFolder(target.path)}>
+              <HugeiconsIcon icon={Image01Icon} />
+              Paste images here
+            </DropdownMenuItem>
+          )}
           <DropdownMenuSeparator />
           {renderShareItems(target)}
           <DropdownMenuSeparator />
@@ -778,6 +786,7 @@ export function FileTree({
 
   function renderDir(node: DirNode, depth: number) {
     const open = !collapsed.has(node.path);
+    const isImageFolder = node.path === project.imageFolder;
     if (editing?.kind === "rename-folder" && editing.path === node.path) {
       return (
         <PathInput
@@ -831,6 +840,15 @@ export function FileTree({
             />
             <HugeiconsIcon icon={Folder01Icon} className="size-4 shrink-0 text-muted-foreground" />
             <span className="truncate">{node.name}</span>
+            {isImageFolder && (
+              <span title="Image folder" className="inline-flex shrink-0 items-center">
+                <HugeiconsIcon
+                  icon={Image01Icon}
+                  className="size-3.5 shrink-0 text-muted-foreground"
+                  aria-label="Image folder"
+                />
+              </span>
+            )}
           </button>
           <RowMenu>{menuItems(targetFor({ kind: "folder", path: node.path }))}</RowMenu>
         </div>

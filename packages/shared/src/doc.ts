@@ -13,6 +13,7 @@ const DOC_FILES_FIELD = "files";
 const DOC_PROJECT_FIELD = "project";
 const DOC_FOLDERS_FIELD = "folders";
 const LEGACY_TEXT_FIELD = "source";
+const DEFAULT_IMAGE_FOLDER = "img";
 const DEFAULT_MAIN_FILE: Record<ProjectType, string> = { latex: "main.tex", markdown: "README.md" };
 const IS_MAIN_FILE: Record<ProjectType, (path: string) => boolean> = {
   latex: isTexFile,
@@ -229,6 +230,7 @@ function renameFolder(doc: Y.Doc, from: string, to: string) {
   const move = (p: string) => to + p.slice(from.length);
   const files = filesMap(doc);
   const folders = foldersMap(doc);
+  const imageFolder = getImageFolder(doc);
   doc.transact(() => {
     if (parentDir(from) !== parentDir(to)) keepParentFolder(doc, from);
     for (const f of listFiles(doc)) {
@@ -239,21 +241,40 @@ function renameFolder(doc: Y.Doc, from: string, to: string) {
       folders.delete(p);
       folders.set(move(p), true);
     }
+    if (isFolderOrInside(imageFolder, from)) projectMap(doc).set("imageFolder", move(imageFolder));
   });
 }
 
 function deleteFolder(doc: Y.Doc, dir: string) {
   const files = filesMap(doc);
   const folders = foldersMap(doc);
+  const imageFolder = storedImageFolder(doc);
   doc.transact(() => {
     keepParentFolder(doc, dir);
     for (const f of listFiles(doc)) if (isInFolder(f.path, dir)) files.delete(f.id);
     for (const p of [...folders.keys()]) if (isFolderOrInside(p, dir)) folders.delete(p);
+    if (imageFolder !== null && isFolderOrInside(imageFolder, dir)) {
+      projectMap(doc).delete("imageFolder");
+    }
   });
 }
 
 function setMainFile(doc: Y.Doc, id: string) {
   projectMap(doc).set("mainFileId", id);
+}
+
+function storedImageFolder(doc: Y.Doc): string | null {
+  const dir = projectMap(doc).get("imageFolder");
+  return typeof dir === "string" && FilePath.safeParse(dir).success ? dir : null;
+}
+
+function getImageFolder(doc: Y.Doc): string {
+  return storedImageFolder(doc) ?? DEFAULT_IMAGE_FOLDER;
+}
+
+function setImageFolder(doc: Y.Doc, dir: string) {
+  if (!FilePath.safeParse(dir).success) throw new Error(INVALID_PATH);
+  projectMap(doc).set("imageFolder", dir);
 }
 
 function seedProject(doc: Y.Doc, type: ProjectType, defaultSource = DEFAULT_SOURCE[type]): boolean {
@@ -297,6 +318,7 @@ export {
   createBlobFile,
   createFile,
   createFolder,
+  DEFAULT_IMAGE_FOLDER,
   DEFAULT_MAIN_FILE,
   deleteFile,
   deleteFolder,
@@ -304,6 +326,7 @@ export {
   DOC_PROJECT_FIELD,
   filesMap,
   foldersMap,
+  getImageFolder,
   getMainFile,
   isFileTreeChange,
   LEGACY_TEXT_FIELD,
@@ -317,6 +340,7 @@ export {
   renameFolder,
   replaceFile,
   seedProject,
+  setImageFolder,
   setMainFile,
   upsertFile,
   validateFolderPath,

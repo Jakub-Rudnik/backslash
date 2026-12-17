@@ -2,10 +2,12 @@ import {
   canBeMainFile,
   createFile,
   createFolder,
+  DEFAULT_IMAGE_FOLDER,
   deleteFile,
   deleteFolder,
   filesMap,
   foldersMap,
+  getImageFolder,
   getMainFile,
   isFileTreeChange,
   listFiles,
@@ -13,6 +15,7 @@ import {
   projectMap,
   renameFile,
   renameFolder,
+  setImageFolder,
   setMainFile,
   upsertFile,
   validateFolderPath,
@@ -25,9 +28,19 @@ import type { ProjectType } from "@backslash/shared";
 import { useEffect, useMemo, useState } from "react";
 import type { CollabSession } from "@/features/editor/use-collab";
 
-type FilesState = { files: DocFile[]; folders: string[]; mainId: string | null };
+type FilesState = {
+  files: DocFile[];
+  folders: string[];
+  mainId: string | null;
+  imageFolder: string;
+};
 
-const EMPTY: FilesState = { files: [], folders: [], mainId: null };
+const EMPTY: FilesState = {
+  files: [],
+  folders: [],
+  mainId: null,
+  imageFolder: DEFAULT_IMAGE_FOLDER,
+};
 
 function read(session: CollabSession, type: ProjectType): FilesState {
   const files = listFiles(session.doc);
@@ -35,6 +48,7 @@ function read(session: CollabSession, type: ProjectType): FilesState {
     files,
     folders: listFolders(session.doc, files),
     mainId: getMainFile(session.doc, type, files)?.id ?? null,
+    imageFolder: getImageFolder(session.doc),
   };
 }
 
@@ -75,12 +89,14 @@ export function useProjectFiles(session: CollabSession | null, type: ProjectType
       upsert: (path: string, content: FileContent) => upsertFile(doc(), path, content),
       current: () => listFiles(doc()),
       currentFolders: () => listFolders(doc()),
+      currentImageFolder: () => getImageFolder(doc()),
       rename: (id: string, path: string) => renameFile(doc(), id, path),
       remove: (id: string) => deleteFile(doc(), id),
       createFolder: (path: string) => createFolder(doc(), path),
       renameFolder: (from: string, to: string) => renameFolder(doc(), from, to),
       removeFolder: (dir: string) => deleteFolder(doc(), dir),
       setMain: (id: string) => setMainFile(doc(), id),
+      setImageFolder: (dir: string) => setImageFolder(doc(), dir),
       canBeMain: (path: string) => canBeMainFile(type, path),
     };
   }, [session, type]);

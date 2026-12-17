@@ -230,6 +230,7 @@ function ProjectEditor({
         project
           .current()
           .flatMap((f) => (f.kind === "text" && isTexFile(f.path) ? [f.text.toJSON()] : [])),
+      getImageFolder: () => project.currentImageFolder(),
     }),
     [projectId, project],
   );
