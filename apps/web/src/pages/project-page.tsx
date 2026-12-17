@@ -687,7 +687,14 @@ function ProjectEditor({
   const rightPane = compiles ? (
     pdfPane
   ) : (
-    <ReaderPane session={session} synced={synced} activeId={activeId} />
+    <ReaderPane
+      projectId={projectId}
+      files={project.files}
+      session={session}
+      synced={synced}
+      activeId={activeId}
+      onOpenFile={openFile}
+    />
   );
 
   return (

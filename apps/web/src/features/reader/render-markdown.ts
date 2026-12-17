@@ -1,4 +1,5 @@
-import type { Root } from "hast";
+import { isMarkdownFile } from "@backslash/shared";
+import type { Element, Root } from "hast";
 import type { Schema } from "hast-util-sanitize";
 import latex from "highlight.js/lib/languages/latex";
 import { common } from "lowlight";
@@ -20,12 +21,19 @@ export interface MarkdownHeading {
   line: number;
 }
 
+export interface RenderMarkdownOptions {
+  filePath?: string;
+  projectPaths?: Iterable<string>;
+}
+
 export interface RenderedMarkdown {
   tree: Root;
   headings: MarkdownHeading[];
+  imagePaths: string[];
 }
 
 const CLOBBER_PREFIX = "user-content-";
+const SCHEME_PATTERN = /^[a-zA-Z][a-zA-Z0-9+.-]*:/;
 
 const SANITIZE_SCHEMA: Schema = {
   allowComments: false,
@@ -157,7 +165,145 @@ const processor = unified()
     plainText: ["math", "text", "txt", "plain"],
   });
 
-export function renderMarkdown(source: string): RenderedMarkdown {
+function isExternalUrl(value: string): boolean {
+  return SCHEME_PATTERN.test(value) || value.startsWith("//");
+}
+
+function isMailtoUrl(value: string): boolean {
+  return value.toLowerCase().startsWith("mailto:");
+}
+
+function decodePathSegment(segment: string): string | null {
+  let decoded: string;
+  try {
+    decoded = decodeURIComponent(segment);
+  } catch {
+    decoded = segment;
+  }
+  if (decoded.includes("/") || decoded.includes("\\") || decoded.includes("\0")) {
+    return null;
+  }
+  return decoded;
+}
+
+export function resolveProjectPath(rawTarget: string, filePath = ""): string | null {
+  const trimmed = rawTarget.trim();
+  if (!trimmed || trimmed.startsWith("#") || isExternalUrl(trimmed)) return null;
+
+  const pathPart = trimmed.split(/[?#]/, 1)[0] ?? "";
+  if (!pathPart || pathPart.endsWith("/")) return null;
+
+  const isRootRelative = pathPart.startsWith("/");
+  const stack = isRootRelative ? [] : filePath.split("/").slice(0, -1).filter(Boolean);
+  const segments = (isRootRelative ? pathPart.slice(1) : pathPart).split("/");
+
+  const lastRaw = segments.at(-1);
+  const lastDecoded = lastRaw ? decodePathSegment(lastRaw) : null;
+  if (lastDecoded === null || lastDecoded === "." || lastDecoded === "..") return null;
+
+  for (const rawSegment of segments) {
+    if (!rawSegment || rawSegment === ".") continue;
+    const segment = decodePathSegment(rawSegment);
+    if (segment === null || segment === "") return null;
+    if (segment === ".") continue;
+    if (segment === "..") {
+      if (stack.length === 0) return null;
+      stack.pop();
+      continue;
+    }
+    stack.push(segment);
+  }
+
+  return stack.length > 0 ? stack.join("/") : null;
+}
+
+function annotateImage(
+  node: Element,
+  filePath: string,
+  projectPaths: Set<string> | null,
+  imagePaths: Set<string>,
+) {
+  const rawSrc = typeof node.properties.src === "string" ? node.properties.src.trim() : "";
+  if (!rawSrc) {
+    delete node.properties.src;
+    node.properties.dataReaderImage = "missing";
+    return;
+  }
+  if (isExternalUrl(rawSrc)) {
+    node.properties.src = rawSrc;
+    node.properties.dataReaderImage = "external";
+    return;
+  }
+  const resolved = resolveProjectPath(rawSrc, filePath);
+  if (resolved === null || (projectPaths !== null && !projectPaths.has(resolved))) {
+    delete node.properties.src;
+    node.properties.dataReaderImage = "missing";
+    node.properties.dataReaderPath = resolved ?? rawSrc;
+    return;
+  }
+  node.properties.src = resolved;
+  node.properties.dataReaderImage = "project";
+  node.properties.dataReaderPath = resolved;
+  imagePaths.add(resolved);
+}
+
+function annotateLink(node: Element, filePath: string, projectPaths: Set<string> | null) {
+  const rawHref = typeof node.properties.href === "string" ? node.properties.href.trim() : "";
+  if (!rawHref) {
+    delete node.properties.href;
+    return;
+  }
+  if (rawHref.startsWith("#")) {
+    node.properties.href = rawHref;
+    node.properties.dataReaderLink = "anchor";
+    return;
+  }
+  if (isExternalUrl(rawHref)) {
+    node.properties.href = rawHref;
+    node.properties.dataReaderLink = "external";
+    node.properties.rel = ["noopener", "noreferrer"];
+    if (!isMailtoUrl(rawHref)) {
+      node.properties.target = "_blank";
+    }
+    return;
+  }
+  const resolved = resolveProjectPath(rawHref, filePath);
+  if (resolved !== null && isMarkdownFile(resolved)) {
+    const exists = projectPaths === null || projectPaths.has(resolved);
+    node.properties.dataReaderPath = resolved;
+    if (exists) {
+      node.properties.href = resolved;
+      node.properties.dataReaderLink = "markdown";
+    } else {
+      delete node.properties.href;
+      node.properties.dataReaderLink = "missing";
+    }
+    return;
+  }
+  delete node.properties.href;
+  node.properties.dataReaderLink = "unresolved";
+  if (resolved !== null) {
+    node.properties.dataReaderPath = resolved;
+  }
+}
+
+function annotateTargets(tree: Root, options?: RenderMarkdownOptions): string[] {
+  const filePath = options?.filePath ?? "";
+  const projectPaths = options?.projectPaths ? new Set(options.projectPaths) : null;
+  const imagePaths = new Set<string>();
+
+  visit(tree, "element", (node) => {
+    if (node.tagName === "img") {
+      annotateImage(node, filePath, projectPaths, imagePaths);
+    } else if (node.tagName === "a") {
+      annotateLink(node, filePath, projectPaths);
+    }
+  });
+
+  return [...imagePaths];
+}
+
+export function renderMarkdown(source: string, options?: RenderMarkdownOptions): RenderedMarkdown {
   const mdast = processor.parse(source);
   const headings: MarkdownHeading[] = [];
   visit(mdast, "heading", (node) => {
@@ -169,8 +315,11 @@ export function renderMarkdown(source: string): RenderedMarkdown {
       line: node.position?.start.line ?? 1,
     });
   });
+  const tree = processor.runSync(mdast);
+  const imagePaths = annotateTargets(tree, options);
   return {
-    tree: processor.runSync(mdast),
+    tree,
     headings,
+    imagePaths,
   };
 }
