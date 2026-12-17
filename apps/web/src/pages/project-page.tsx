@@ -42,7 +42,8 @@ import { LayoutToggles } from "@/features/sidebar/layout-toggles";
 import { PhoneTabs } from "@/features/sidebar/phone-tabs";
 import { CommandPalette, type PaletteCommand } from "@/features/palette/command-palette";
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
-import { useActiveFile } from "@/features/editor/use-active-file";
+import { TabStrip, type TabActions } from "@/features/editor/tab-strip";
+import { useTabs } from "@/features/editor/use-tabs";
 import { useCollab } from "@/features/editor/use-collab";
 import { useCompile } from "@/features/compile/use-compile";
 import { useProjectFiles } from "@/features/files/use-project-files";
@@ -197,7 +198,16 @@ function ProjectEditor({
   const readOnly = collab.readOnly ?? role === "viewer";
   const build = useSharedBuild(session);
   const project = useProjectFiles(session);
-  const { active, open } = useActiveFile(project.files, project.mainId);
+  const { preferences, update: updatePreferences } = usePreferences();
+  const tabs = useTabs({
+    projectId,
+    files: project.files,
+    mainId: project.mainId,
+    ready: session !== null && synced,
+    previewTabs: preferences.previewTabs,
+  });
+  const active = project.files.find((f) => f.id === tabs.activeId) ?? null;
+  const [focusKey, setFocusKey] = useState(0);
   const [reveal, setReveal] = useState<(Reveal & { fileId: string }) | null>(null);
   const [syncError, setSyncError] = useState<Error | null>(null);
   const mainFile = project.files.find((f) => f.id === project.mainId) ?? null;
@@ -214,7 +224,6 @@ function ProjectEditor({
     );
   }
   const { theme } = useTheme();
-  const { preferences, update: updatePreferences } = usePreferences();
   const sidebar = useSidebar();
   const fileTreeRef = useRef<FileTreeHandle>(null);
   const fileTree = {
@@ -223,6 +232,7 @@ function ProjectEditor({
     },
     startCreate: (kind: "create" | "create-folder") => fileTreeRef.current?.startCreate(kind),
     pickFiles: () => fileTreeRef.current?.pickFiles(),
+    reveal: (id: string) => fileTreeRef.current?.reveal(id),
   };
   const [searchQuery, setSearchQuery] = useState("");
   const [shareOpen, setShareOpen] = useState(false);
@@ -239,11 +249,31 @@ function ProjectEditor({
     setActiveFile(activeId);
   }, [activeId, setActiveFile]);
 
-  function openFile(id: string) {
+  function openFile(id: string, keep = false) {
     setReveal(null);
-    open(id);
+    tabs.open(id, { keep });
     sidebar.fileOpened();
   }
+
+  function focusing<T extends unknown[]>(run: (...args: T) => void) {
+    return (...args: T) => {
+      run(...args);
+      setFocusKey((key) => key + 1);
+    };
+  }
+
+  const tabActions: TabActions = {
+    activate: focusing(tabs.activate),
+    keep: tabs.keep,
+    move: tabs.move,
+    close: focusing(tabs.close),
+    closeOthers: focusing(tabs.closeOthers),
+    closeAll: focusing(tabs.closeAll),
+    reveal: (id) => {
+      flushSync(() => sidebar.show("files"));
+      fileTree.reveal(id);
+    },
+  };
 
   const viewContext: ViewContext = {
     projectId,
@@ -289,7 +319,7 @@ function ProjectEditor({
   }
 
   function openAt(id: string, line: number) {
-    open(id);
+    tabs.open(id);
     setReveal((prev) => ({ fileId: id, line, key: (prev?.key ?? 0) + 1 }));
     sidebar.fileOpened();
   }
@@ -323,7 +353,44 @@ function ProjectEditor({
     () => void compile(),
   );
 
+  const leftAlt = (e: KeyboardEvent) => e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey;
+  const stepTab = focusing(tabs.step);
+  const closeActiveTab = () => {
+    if (activeId) tabActions.close(activeId);
+  };
+  useShortcut((e) => leftAlt(e) && e.code === "KeyW", closeActiveTab);
+  useShortcut(
+    (e) => leftAlt(e) && (e.code === "BracketLeft" || e.code === "BracketRight"),
+    (e) => stepTab(e.code === "BracketRight" ? 1 : -1),
+  );
+  useShortcut(
+    (e) => leftAlt(e) && /^Digit[1-9]$/.test(e.code),
+    (e) => focusing(tabs.activateAt)(Number(e.code.slice(-1)) - 1),
+  );
+
   const errors = build.latest?.errors ?? [];
+  const errorCounts = new Map<string, number>();
+  for (const e of errors) {
+    const file = fileForError(e);
+    if (file) errorCounts.set(file.id, (errorCounts.get(file.id) ?? 0) + 1);
+  }
+  const activeTab = tabs.tabs.find((t) => t.id === activeId);
+  const tabCommands: PaletteCommand[] = activeTab
+    ? [
+        { id: "close-tab", title: "Close tab", keys: "Alt+W", run: closeActiveTab },
+        {
+          id: "close-other-tabs",
+          title: "Close other tabs",
+          run: () => tabActions.closeOthers(activeTab.id),
+        },
+        { id: "close-all-tabs", title: "Close all tabs", run: tabActions.closeAll },
+        ...(activeTab.preview
+          ? [{ id: "keep-tab", title: "Keep tab open", run: () => tabs.keep(activeTab.id) }]
+          : []),
+        { id: "next-tab", title: "Next tab", keys: "Alt+]", run: () => stepTab(1) },
+        { id: "previous-tab", title: "Previous tab", keys: "Alt+[", run: () => stepTab(-1) },
+      ]
+    : [];
   function paletteCommands(): PaletteCommand[] {
     const viewCommands = (view: SidebarView) =>
       actionsFor(view, viewContext).map((a) => ({
@@ -349,6 +416,7 @@ function ProjectEditor({
         run: () => sidebar.show(v.id),
       })),
       ...views.flatMap(viewCommands),
+      ...tabCommands,
       ...(sidebar.phone
         ? [
             { id: "show-code", title: "Show code", run: () => sidebar.setPhoneTab("code") },
@@ -420,42 +488,74 @@ function ProjectEditor({
   }
 
   let editorPanel;
-  if (!session || !synced || !active) {
+  if (!session || !synced) {
     editorPanel = (
       <div className="flex h-full items-center justify-center text-sm text-muted-foreground">
-        {session && synced ? "No file open" : "Loading project…"}
+        Loading project…
       </div>
     );
-  } else if (active.kind === "blob") {
-    editorPanel = <BlobViewer projectId={projectId} file={active} className="h-full" />;
   } else {
+    const textTabs = tabs.tabs.flatMap((tab) => {
+      const file = project.files.find((f) => f.id === tab.id);
+      return file?.kind === "text" ? [{ tab, file }] : [];
+    });
     editorPanel = (
-      <LatexEditor
-        ytext={active.text}
-        path={active.path}
-        files={filePaths}
-        reveal={reveal?.fileId === active.id ? reveal : null}
-        readOnly={readOnly}
-        awareness={session.provider.awareness}
-        dark={theme === "dark"}
-        lineWrap={preferences.lineWrap}
-        onLineWrapChange={(lineWrap) => updatePreferences({ lineWrap })}
-        onJumpToPdf={
-          isTexFile(active.path) ? (line) => void jumpToPdf(active.path, line) : undefined
-        }
-        jumpToPdfDisabled={!synctex.available}
-        onError={upload.report}
-        className="h-full"
-      />
+      <>
+        {textTabs.map(({ tab, file }) => (
+          <LatexEditor
+            key={file.id}
+            ytext={file.text}
+            path={file.path}
+            files={filePaths}
+            reveal={reveal?.fileId === file.id ? reveal : null}
+            readOnly={readOnly}
+            awareness={session.provider.awareness}
+            dark={theme === "dark"}
+            lineWrap={preferences.lineWrap}
+            onLineWrapChange={(lineWrap) => updatePreferences({ lineWrap })}
+            onJumpToPdf={
+              isTexFile(file.path) ? (line) => void jumpToPdf(file.path, line) : undefined
+            }
+            jumpToPdfDisabled={!synctex.available}
+            onError={upload.report}
+            active={file.id === activeId}
+            focusKey={focusKey}
+            position={tabs.positionOf(file.id)}
+            onPositionChange={(position) => tabs.setPosition(file.id, position)}
+            onEdit={tab.preview ? () => tabs.keep(file.id) : undefined}
+            onRevealed={() => setReveal((prev) => (prev?.fileId === file.id ? null : prev))}
+            className={cn("absolute inset-0", file.id !== activeId && "invisible")}
+          />
+        ))}
+        {active?.kind === "blob" && (
+          <BlobViewer projectId={projectId} file={active} className="absolute inset-0" />
+        )}
+        {!active && (
+          <div className="flex h-full items-center justify-center text-sm text-muted-foreground">
+            No file open
+          </div>
+        )}
+      </>
     );
   }
 
   const codePane = (
     <>
-      <div className="flex h-10 shrink-0 items-center border-b px-3 text-xs text-muted-foreground">
-        <span className="truncate font-mono">{active?.path}</span>
-      </div>
-      <div className="min-h-0 flex-1">{editorPanel}</div>
+      {sidebar.phone ? (
+        <div className="flex h-10 shrink-0 items-center border-b px-3 text-xs text-muted-foreground">
+          <span className="truncate font-mono">{active?.path}</span>
+        </div>
+      ) : (
+        <TabStrip
+          tabs={tabs.tabs}
+          activeId={activeId}
+          files={project.files}
+          peers={peers}
+          errorCounts={errorCounts}
+          actions={tabActions}
+        />
+      )}
+      <div className="relative min-h-0 flex-1">{editorPanel}</div>
     </>
   );
 

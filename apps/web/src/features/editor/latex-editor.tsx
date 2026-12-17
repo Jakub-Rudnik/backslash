@@ -17,7 +17,7 @@ import {
 } from "@codemirror/language";
 import { lintKeymap } from "@codemirror/lint";
 import { highlightSelectionMatches, searchKeymap } from "@codemirror/search";
-import { Compartment, EditorState, Prec } from "@codemirror/state";
+import { Compartment, EditorSelection, EditorState, Prec } from "@codemirror/state";
 import { oneDarkHighlightStyle } from "@codemirror/theme-one-dark";
 import {
   crosshairCursor,
@@ -42,7 +42,7 @@ import {
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { latex, latexLanguage } from "codemirror-lang-latex";
-import { yCollab, yUndoManagerKeymap } from "y-codemirror.next";
+import { yCollab, ySyncAnnotation, yUndoManagerKeymap } from "y-codemirror.next";
 import * as Y from "yjs";
 import { ContextMenu, ContextMenuContent, ContextMenuTrigger } from "@/components/ui/context-menu";
 import {
@@ -53,6 +53,7 @@ import {
 import { useMediaQuery } from "@/hooks/use-media-query";
 import { fileCompletionSource, openInInsertedPathArgument } from "./file-completion";
 import { insertNewline } from "./newline";
+import type { TabPosition } from "./tabs";
 import type { HocuspocusProvider } from "@hocuspocus/provider";
 
 export type Reveal = {
@@ -71,6 +72,13 @@ type LatexEditorProps = {
   dark?: boolean;
   lineWrap: boolean;
   onLineWrapChange: (lineWrap: boolean) => void;
+  active: boolean;
+  focusKey: number;
+  position: TabPosition | null;
+  onPositionChange: (position: TabPosition) => void;
+  onEdit?: () => void;
+  /** Called once `reveal` has been applied, so a later remount doesn't jump to it again. */
+  onRevealed?: () => void;
   onJumpToPdf?: (line: number) => void;
   jumpToPdfDisabled?: boolean;
   onError?: (message: string) => void;
@@ -92,6 +100,8 @@ const FILE_ICON =
 
 const appTheme = EditorView.theme({
   "&": { backgroundColor: "var(--background)", color: "var(--foreground)" },
+  // The caret already shows focus; CodeMirror's dotted outline would draw under the tab strip.
+  "&.cm-focused": { outline: "none" },
   ".cm-content": { caretColor: "var(--foreground)" },
   ".cm-cursor, .cm-dropCursor": { borderLeftColor: "var(--foreground)" },
   ".cm-gutters": {
@@ -173,6 +183,30 @@ const setup = [
   ]),
 ];
 
+function positionOf(view: EditorView): TabPosition | null {
+  if (view.scrollDOM.clientHeight === 0) return null;
+  const { anchor, head } = view.state.selection.main;
+  const fromTop = view.scrollDOM.getBoundingClientRect().top - view.documentTop;
+  return { anchor, head, top: view.lineBlockAtHeight(Math.max(fromTop, 0)).from };
+}
+
+function initialSelection(position: TabPosition | null, length: number) {
+  if (!position) return undefined;
+  return EditorSelection.single(Math.min(position.anchor, length), Math.min(position.head, length));
+}
+
+function ownsCursor(awareness: LatexEditorProps["awareness"], ytext: Y.Text) {
+  const cursor: unknown = awareness?.getLocalState()?.cursor;
+  if (!ytext.doc || typeof cursor !== "object" || cursor === null || !("anchor" in cursor)) {
+    return false;
+  }
+  const anchor = Y.createAbsolutePositionFromRelativePosition(
+    Y.createRelativePositionFromJSON(cursor.anchor),
+    ytext.doc,
+  );
+  return anchor?.type === ytext;
+}
+
 const LATEX_EXTENSIONS = /\.(tex|sty|cls|ltx|dtx|bbx|cbx)$/;
 
 type FileList = { paths: readonly string[]; current: string };
@@ -201,6 +235,12 @@ export function LatexEditor({
   dark = false,
   lineWrap,
   onLineWrapChange,
+  active,
+  focusKey,
+  position,
+  onPositionChange,
+  onEdit,
+  onRevealed,
   onJumpToPdf,
   jumpToPdfDisabled = false,
   onError,
@@ -216,6 +256,12 @@ export function LatexEditor({
   const lineWrapCompartment = useRef(new Compartment());
   const lineWrapRef = useRef(lineWrap);
   const onLineWrapChangeRef = useRef(onLineWrapChange);
+  const positionRef = useRef(position);
+  const onPositionChangeRef = useRef(onPositionChange);
+  const onEditRef = useRef(onEdit);
+  const onRevealedRef = useRef(onRevealed);
+  const focusKeyRef = useRef(focusKey);
+
   const undoManagerRef = useRef<Y.UndoManager | null>(null);
   const jumpRef = useRef(onJumpToPdf);
   const [menu, setMenu] = useState<MenuState>(CLOSED_MENU);
@@ -228,10 +274,16 @@ export function LatexEditor({
   useEffect(() => {
     const undoManager = new Y.UndoManager(ytext);
     undoManagerRef.current = undoManager;
+    const doc = ytext.toJSON();
+    const report = () => {
+      const next = positionOf(view);
+      if (next) onPositionChangeRef.current(next);
+    };
     const view = new EditorView({
       parent: containerRef.current!,
       state: EditorState.create({
-        doc: ytext.toJSON(),
+        doc,
+        selection: initialSelection(positionRef.current, doc.length),
         extensions: [
           setup,
           languageCompartment.current.of(languageFor(fileListRef.current)),
@@ -250,6 +302,13 @@ export function LatexEditor({
           appTheme,
           themeCompartment.current.of(themeExtensions(darkRef.current)),
           yCollab(ytext, awareness, { undoManager }),
+          EditorView.updateListener.of((update) => {
+            if (update.selectionSet) report();
+            const ownEdit = update.transactions.some(
+              (tr) => tr.docChanged && tr.annotation(ySyncAnnotation) === undefined,
+            );
+            if (ownEdit) onEditRef.current?.();
+          }),
           keymap.of([
             {
               key: "Ctrl-Alt-j",
@@ -263,8 +322,17 @@ export function LatexEditor({
         ],
       }),
     });
+    const top = positionRef.current?.top;
+    if (top !== undefined) {
+      view.dispatch({
+        effects: EditorView.scrollIntoView(Math.min(top, doc.length), { y: "start" }),
+      });
+    }
+    view.scrollDOM.addEventListener("scroll", report, { passive: true });
     viewRef.current = view;
     return () => {
+      view.scrollDOM.removeEventListener("scroll", report);
+      if (ownsCursor(awareness, ytext)) awareness?.setLocalStateField("cursor", null);
       view.destroy();
       undoManager.destroy();
       undoManagerRef.current = null;
@@ -299,11 +367,25 @@ export function LatexEditor({
       effects: EditorView.scrollIntoView(line.from, { y: "center" }),
     });
     view.focus();
+    onRevealedRef.current?.();
   }, [reveal, ytext]);
 
   useEffect(() => {
     onLineWrapChangeRef.current = onLineWrapChange;
-  }, [onLineWrapChange]);
+    onPositionChangeRef.current = onPositionChange;
+    onEditRef.current = onEdit;
+    onRevealedRef.current = onRevealed;
+  }, [onLineWrapChange, onPositionChange, onEdit, onRevealed]);
+
+  useEffect(() => {
+    if (focusKeyRef.current === focusKey) return;
+    focusKeyRef.current = focusKey;
+    if (active) viewRef.current?.focus();
+  }, [focusKey, active]);
+
+  useEffect(() => {
+    if (!active && ownsCursor(awareness, ytext)) awareness?.setLocalStateField("cursor", null);
+  }, [active, awareness, ytext]);
 
   useEffect(() => {
     lineWrapRef.current = lineWrap;

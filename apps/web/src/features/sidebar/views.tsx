@@ -26,7 +26,7 @@ export interface ViewContext {
   synced: boolean;
   activeId: string | null;
   peers: Peer[];
-  openFile: (id: string) => void;
+  openFile: (id: string, keep?: boolean) => void;
   openAt: (id: string, line: number) => void;
   searchQuery: string;
   setSearchQuery: (query: string) => void;
