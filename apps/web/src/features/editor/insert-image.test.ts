@@ -969,3 +969,160 @@ describe("insert image into .md", () => {
     expect(mixed.refusals[0]?.reason).toMatch(/\.md/i);
   });
 });
+
+function fromTree(...paths: string[]): IncomingImage[] {
+  return paths.map((name) => ({ name, type: "", source: "tree" }));
+}
+
+describe("drag uploaded file from the file tree", () => {
+  test("references the existing path in .tex across figure, inline, subfigure, and multi-file drops", () => {
+    const existing = ["main.tex", "img/plot.png", "figures/sub/chart.pdf", "img"];
+
+    const emptyLine = planAt("\\section{Intro}\n\n|\n\\end{document}", fromTree("img/plot.png"), {
+      projectPaths: ["main.tex", "img/plot.png"],
+    });
+    expect(emptyLine.tex?.placement).toBe("figure");
+    expect(emptyLine.uploads).toEqual([
+      {
+        index: 0,
+        path: "img/plot.png",
+        label: "fig:plot",
+        alt: "",
+        source: "tree",
+        convertToPng: false,
+      },
+    ]);
+    expect(emptyLine.refusals).toEqual([]);
+    expect(emptyLine.snippet).toBe(
+      [
+        "\\begin{figure}[htbp]",
+        "\t\\centering",
+        "\t\\includegraphics[width=\\linewidth]{img/plot.png}",
+        "\t\\caption{${1}}",
+        "\t\\label{${2:fig:plot}}",
+        "\\end{figure}${0}",
+      ].join("\n"),
+    );
+
+    const outsideImageFolder = planAt("|", fromTree("figures/sub/chart.pdf"), {
+      filePath: "chapters/intro.tex",
+      projectPaths: existing,
+      imageFolder: "img",
+      projectTexts: ["\\label{fig:chart}"],
+    });
+    expect(outsideImageFolder.uploads[0]).toEqual({
+      index: 0,
+      path: "figures/sub/chart.pdf",
+      label: "fig:chart-1",
+      alt: "",
+      source: "tree",
+      convertToPng: false,
+    });
+    expect(outsideImageFolder.refusals).toEqual([]);
+
+    const midLine = planAt("See | here.", fromTree("img/plot.png"), {
+      projectPaths: ["main.tex", "img/plot.png"],
+    });
+    expect(midLine.tex?.placement).toBe("inline");
+    expect(midLine.snippet).toBe("\\includegraphics{img/plot.png}");
+
+    const inFigure = planAt("\\begin{figure}[htbp]\n  |\n\\end{figure}", fromTree("img/plot.png"), {
+      projectPaths: ["main.tex", "img/plot.png"],
+    });
+    expect(inFigure.tex?.placement).toBe("subfigure");
+    expect(inFigure.snippet).toContain("\\includegraphics[width=\\linewidth]{img/plot.png}");
+
+    const multi = planAt("|", fromTree("img/a.png", "figs/b.jpg"), {
+      projectPaths: ["main.tex", "img/a.png", "figs/b.jpg"],
+    });
+    expect(multi.tex?.placement).toBe("figure");
+    expect(multi.uploads.map((u) => u.path)).toEqual(["img/a.png", "figs/b.jpg"]);
+    expect(multi.uploads.map((u) => u.label)).toEqual(["fig:a", "fig:b"]);
+    expect(multi.snippet).toContain("\\includegraphics[width=\\linewidth]{img/a.png}");
+    expect(multi.snippet).toContain("\\includegraphics[width=\\linewidth]{figs/b.jpg}");
+  });
+
+  test("inserts relative Markdown links with filename alt text without renaming or uploading", () => {
+    const nested = planAt("|", fromTree("img/plot.png"), {
+      filePath: "notes/a.md",
+      projectPaths: ["notes/a.md", "img/plot.png"],
+    });
+    expect(nested.uploads).toEqual([
+      {
+        index: 0,
+        path: "img/plot.png",
+        label: "",
+        alt: "plot",
+        source: "tree",
+        convertToPng: false,
+      },
+    ]);
+    expect(nested.snippet).toBe("![${1:plot}](../img/plot.png)${0}");
+
+    const sameDir = planAt("|", fromTree("img/plot.png"), {
+      filePath: "img/notes.md",
+      projectPaths: ["img/notes.md", "img/plot.png"],
+    });
+    expect(sameDir.snippet).toBe("![${1:plot}](plot.png)${0}");
+
+    const multi = planAt("|", fromTree("figures/logo.svg", "img/anim.webp", "img/anim.gif"), {
+      filePath: "notes/sub/doc.md",
+      projectPaths: ["notes/sub/doc.md", "figures/logo.svg", "img/anim.webp", "img/anim.gif"],
+    });
+    expect(multi.refusals).toEqual([]);
+    expect(multi.snippet).toBe(
+      [
+        "![${1:logo}](../../figures/logo.svg)",
+        "![${2:anim}](../../img/anim.webp)",
+        "![${3:anim}](../../img/anim.gif)${0}",
+      ].join("\n"),
+    );
+  });
+
+  test("refuses unsupported formats dragged from the tree, including SVG/WebP/GIF in .tex and text files", () => {
+    const texRefused = planAt(
+      "|",
+      [
+        ...fromTree("img/plot.png", "img/icon.svg", "img/anim.webp", "img/anim.gif", "data.zip"),
+        { name: "chapters/fake.png", type: "text/plain", source: "tree" },
+      ],
+      {
+        filePath: "main.tex",
+        projectPaths: ["main.tex", "img/plot.png"],
+      },
+    );
+    expect(texRefused.uploads.map((u) => u.path)).toEqual(["img/plot.png"]);
+    expect(texRefused.refusals.map((r) => r.name)).toEqual([
+      "img/icon.svg",
+      "img/anim.webp",
+      "img/anim.gif",
+      "data.zip",
+      "chapters/fake.png",
+    ]);
+    expect(texRefused.refusals[0]?.reason).toMatch(/SVG/i);
+    expect(texRefused.refusals[1]?.reason).toMatch(/WebP|GIF/i);
+    expect(texRefused.refusals[2]?.reason).toMatch(/WebP|GIF/i);
+    expect(formatRefusalMessage(texRefused.refusals[0]!)).toBe(
+      `icon.svg: ${texRefused.refusals[0]!.reason}`,
+    );
+
+    const mdRefused = planAt(
+      "|",
+      [
+        ...fromTree("img/diagram.pdf", "archive.zip"),
+        { name: "notes/logo.svg", type: "text/plain", source: "tree" },
+      ],
+      {
+        filePath: "README.md",
+        projectPaths: ["README.md"],
+      },
+    );
+    expect(mdRefused.uploads).toEqual([]);
+    expect(mdRefused.snippet).toBeNull();
+    expect(mdRefused.refusals.map((r) => r.name)).toEqual([
+      "img/diagram.pdf",
+      "archive.zip",
+      "notes/logo.svg",
+    ]);
+  });
+});

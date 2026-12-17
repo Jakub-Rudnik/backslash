@@ -8,7 +8,7 @@ import {
 import { DEFAULT_IMAGE_FOLDER } from "@backslash/shared/doc";
 
 export type ImageTargetType = "tex" | "md";
-export type ImageSource = "paste" | "drop";
+export type ImageSource = "paste" | "drop" | "tree";
 export type TexPlacement = "figure" | "subfigure" | "inline";
 
 export interface IncomingImage {
@@ -124,6 +124,8 @@ const MIME_TO_MD_EXTENSION: Record<string, string> = {
 const KNOWN_IMAGE_EXTENSIONS = new Set([...MD_ACCEPTED_EXTENSIONS, "pdf"]);
 
 const SVG_REFUSAL = "LaTeX doesn't support SVG — convert it to PDF first";
+const TEX_TREE_RASTER_REFUSAL =
+  "LaTeX doesn't support WebP or GIF — drop from disk to convert to PNG";
 const TEX_NON_IMAGE_REFUSAL =
   "Only PNG, JPEG, WebP, GIF and PDF images can be inserted into a .tex file";
 const MD_NON_IMAGE_REFUSAL = "Only browser-supported images can be inserted into an .md file";
@@ -186,13 +188,21 @@ function classifyTexImage(file: IncomingImage): ImageClassification {
   }
   if (mime && mime !== "application/octet-stream") {
     const match = MIME_TO_TEX[mime];
-    if (match) return { ok: true, ...match };
+    if (match) {
+      if (match.convertToPng && file.source === "tree") {
+        return { ok: false, reason: TEX_TREE_RASTER_REFUSAL };
+      }
+      return { ok: true, ...match };
+    }
     return { ok: false, reason: TEX_NON_IMAGE_REFUSAL };
   }
   if (TEX_ACCEPTED_EXTENSIONS.has(ext)) {
     return { ok: true, ext, convertToPng: false };
   }
   if (TEX_CONVERT_EXTENSIONS.has(ext)) {
+    if (file.source === "tree") {
+      return { ok: false, reason: TEX_TREE_RASTER_REFUSAL };
+    }
     return { ok: true, ext: "png", convertToPng: true };
   }
   return { ok: false, reason: TEX_NON_IMAGE_REFUSAL };
@@ -636,7 +646,7 @@ export function planImageInsert(input: ImageInsertInput): ImageInsertPlan {
       refusals.push({ index, name: file.name, reason: verdict.reason });
       continue;
     }
-    if (folderBlocked) {
+    if (file.source !== "tree" && folderBlocked) {
       refusals.push({
         index,
         name: file.name,
@@ -644,13 +654,19 @@ export function planImageInsert(input: ImageInsertInput): ImageInsertPlan {
       });
       continue;
     }
-    const baseName =
-      file.source === "paste"
-        ? pasteBaseName(now, verdict.ext)
-        : droppedBaseName(file.name, verdict.ext);
-    const path = allocatePath(folder, baseName, takenFiles, takenDirs);
+    const path =
+      file.source === "tree"
+        ? file.name
+        : allocatePath(
+            folder,
+            file.source === "paste"
+              ? pasteBaseName(now, verdict.ext)
+              : droppedBaseName(file.name, verdict.ext),
+            takenFiles,
+            takenDirs,
+          );
     const label = targetType === "tex" ? allocateLabel(file.source, path, usedLabels) : "";
-    const alt = targetType === "md" && file.source === "drop" ? droppedAltText(file.name) : "";
+    const alt = targetType === "md" && file.source !== "paste" ? droppedAltText(file.name) : "";
     uploads.push({
       index,
       path,
