@@ -1,6 +1,5 @@
 import { extension, isTexFile, MAX_PATH_LENGTH, sanitizePath } from "@backslash/shared";
-
-export const DEFAULT_IMAGE_FOLDER = "img";
+import { DEFAULT_IMAGE_FOLDER } from "@backslash/shared/doc";
 
 export type ImageTargetType = "tex";
 export type ImageSource = "paste" | "drop";
