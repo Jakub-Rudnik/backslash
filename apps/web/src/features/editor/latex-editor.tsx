@@ -52,6 +52,8 @@ type LatexEditorProps = {
   awareness: HocuspocusProvider["awareness"];
   className?: string;
   dark?: boolean;
+  lineWrap: boolean;
+  onLineWrapChange: (lineWrap: boolean) => void;
 };
 
 const fullHeight = EditorView.theme({
@@ -98,29 +100,8 @@ function themeExtensions(dark: boolean) {
     : [];
 }
 
-const LINE_WRAP_STORAGE_KEY = "editor-line-wrap";
-
-function readLineWrap() {
-  try {
-    return localStorage.getItem(LINE_WRAP_STORAGE_KEY) !== "off";
-  } catch {
-    return true;
-  }
-}
-
-const lineWrapCompartment = new Compartment();
-
 function lineWrapExtension(on: boolean) {
   return on ? EditorView.lineWrapping : [];
-}
-
-function toggleLineWrap(view: EditorView) {
-  const on = lineWrapCompartment.get(view.state) !== EditorView.lineWrapping;
-  try {
-    localStorage.setItem(LINE_WRAP_STORAGE_KEY, on ? "on" : "off");
-  } catch {}
-  view.dispatch({ effects: lineWrapCompartment.reconfigure(lineWrapExtension(on)) });
-  return true;
 }
 
 const setup = [
@@ -151,7 +132,6 @@ const setup = [
     ...completionKeymap,
     ...lintKeymap,
     indentWithTab,
-    { key: "Alt-z", run: toggleLineWrap },
   ]),
 ];
 
@@ -181,6 +161,8 @@ export function LatexEditor({
   awareness,
   className,
   dark = false,
+  lineWrap,
+  onLineWrapChange,
 }: LatexEditorProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const viewRef = useRef<EditorView | null>(null);
@@ -190,6 +172,9 @@ export function LatexEditor({
   const fileListRef = useRef<FileList>({ paths: files, current: path });
   const readOnlyCompartment = useRef(new Compartment());
   const readOnlyRef = useRef(readOnly);
+  const lineWrapCompartment = useRef(new Compartment());
+  const lineWrapRef = useRef(lineWrap);
+  const onLineWrapChangeRef = useRef(onLineWrapChange);
 
   useEffect(() => {
     const undoManager = new Y.UndoManager(ytext);
@@ -201,7 +186,16 @@ export function LatexEditor({
           setup,
           languageCompartment.current.of(languageFor(fileListRef.current)),
           readOnlyCompartment.current.of(EditorState.readOnly.of(readOnlyRef.current)),
-          lineWrapCompartment.of(lineWrapExtension(readLineWrap())),
+          lineWrapCompartment.current.of(lineWrapExtension(lineWrapRef.current)),
+          keymap.of([
+            {
+              key: "Alt-z",
+              run: () => {
+                onLineWrapChangeRef.current(!lineWrapRef.current);
+                return true;
+              },
+            },
+          ]),
           fullHeight,
           appTheme,
           themeCompartment.current.of(themeExtensions(darkRef.current)),
@@ -245,6 +239,17 @@ export function LatexEditor({
     });
     view.focus();
   }, [reveal, ytext]);
+
+  useEffect(() => {
+    onLineWrapChangeRef.current = onLineWrapChange;
+  }, [onLineWrapChange]);
+
+  useEffect(() => {
+    lineWrapRef.current = lineWrap;
+    viewRef.current?.dispatch({
+      effects: lineWrapCompartment.current.reconfigure(lineWrapExtension(lineWrap)),
+    });
+  }, [lineWrap]);
 
   useEffect(() => {
     darkRef.current = dark;

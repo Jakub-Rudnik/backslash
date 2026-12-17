@@ -8,10 +8,11 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>backslash</title>
     <script>
-      // apply theme before first paint (keep in sync with src/hooks/use-theme.ts)
+      // apply theme before first paint (keep in sync with src/lib/preferences.ts)
       try {
-        const t = localStorage.getItem("theme");
-        if (t === "dark" || (!t && matchMedia("(prefers-color-scheme: dark)").matches)) {
+        const cached = JSON.parse(localStorage.getItem("preferences") ?? "null");
+        const t = cached ? cached.theme : localStorage.getItem("theme");
+        if (t === "dark" || (t !== "light" && matchMedia("(prefers-color-scheme: dark)").matches)) {
           document.documentElement.classList.add("dark");
         }
       } catch {}

@@ -62,6 +62,7 @@ import { downloadFile, downloadZip } from "@/features/files/download";
 import { carriesFiles, isOwnDrag, startFileDrag } from "@/features/files/file-drag";
 import { previewType } from "@/features/files/mime";
 import { fromFileList } from "@/features/files/upload-sources";
+import { usePreferences } from "@/hooks/use-preferences";
 
 type FileTreeProps = {
   projectId: string;
@@ -256,24 +257,6 @@ function containsMain(items: Entry[], mainPath: string | null) {
   );
 }
 
-const HIDE_REFERENCE_HINT = "hide-reference-hint";
-
-function referenceHintHidden() {
-  try {
-    return localStorage.getItem(HIDE_REFERENCE_HINT) === "1";
-  } catch {
-    return false;
-  }
-}
-
-function hideReferenceHint() {
-  try {
-    localStorage.setItem(HIDE_REFERENCE_HINT, "1");
-  } catch {
-    return;
-  }
-}
-
 export function FileTree({
   projectId,
   project,
@@ -291,6 +274,7 @@ export function FileTree({
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
   const anchor = useRef<string | null>(null);
   const [referenceHint, setReferenceHint] = useState(false);
+  const { preferences, update: updatePreferences } = usePreferences();
   const [picked, setPicked] = useState<{ path: string; activeId: string | null } | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const [menuTarget, setMenuTarget] = useState<MenuTarget>({ kind: "root" });
@@ -350,7 +334,7 @@ export function FileTree({
   }
 
   function remindReferences() {
-    if (!referenceHintHidden()) setReferenceHint(true);
+    if (!preferences.hideReferenceHint) setReferenceHint(true);
   }
 
   function entryAt(path: string): Entry {
@@ -1007,7 +991,7 @@ export function FileTree({
             <button
               type="button"
               onClick={() => {
-                hideReferenceHint();
+                updatePreferences({ hideReferenceHint: true });
                 setReferenceHint(false);
               }}
               className="cursor-pointer underline underline-offset-2 hover:text-foreground"

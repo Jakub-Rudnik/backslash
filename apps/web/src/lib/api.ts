@@ -9,6 +9,7 @@ import {
   CreatedProject,
   ErrorResponse,
   InvitePreview,
+  PreferencesPatch,
   ProjectInvite,
   ProjectMember,
   ProjectSummary,
@@ -55,6 +56,9 @@ const project = (id: string) => `/projects/${encodeURIComponent(id)}`;
 export const api = {
   config: () => call(ServerConfig, "GET", "/config"),
   usage: () => call(AccountUsage, "GET", "/account/usage"),
+  preferences: () => call(PreferencesPatch, "GET", "/me/preferences"),
+  updatePreferences: (patch: PreferencesPatch) =>
+    call(PreferencesPatch, "PATCH", "/me/preferences", patch),
 
   projects: () => call(z.array(ProjectSummary), "GET", "/projects"),
   project: (id: string) => call(ProjectSummary, "GET", project(id)),

@@ -1,4 +1,13 @@
-import { boolean, index, integer, pgEnum, pgTable, text, timestamp } from "drizzle-orm/pg-core";
+import {
+  boolean,
+  index,
+  integer,
+  jsonb,
+  pgEnum,
+  pgTable,
+  text,
+  timestamp,
+} from "drizzle-orm/pg-core";
 
 export const userRole = pgEnum("user_role", ["user", "admin"]);
 
@@ -14,6 +23,7 @@ export const user = pgTable("user", {
   banned: boolean("banned").notNull().default(false),
   projectLimit: integer("project_limit"),
   storageLimitMb: integer("storage_limit_mb"),
+  preferences: jsonb("preferences").notNull().default({}),
 });
 
 export const session = pgTable(
