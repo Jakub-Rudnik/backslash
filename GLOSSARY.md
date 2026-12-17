@@ -7,8 +7,12 @@ A self-hosted LaTeX editor in the browser: people write a project together in re
 ### Projects and files
 
 **Project**:
-A set of files and folders, owned by one user, that compile together into one PDF.
+A set of files and folders, owned by one user, that make one document: a LaTeX project or a Markdown project.
 _Avoid_: document, workspace, repo
+
+**Project type**:
+Whether a project is a LaTeX project, compiled on the server into a PDF, or a Markdown project, rendered in the browser; chosen when the project is created and never changed.
+_Avoid_: kind, mode, template
 
 **File**:
 An item in a project, identified by its path: either a text file or an uploaded file.
@@ -29,8 +33,12 @@ _Avoid_: directory
 **Path**:
 Where a file or folder sits in a project, relative to the project root.
 
+**Image folder**:
+The folder that images pasted or dropped into the editor go to: `img/` unless a member picks another; it is the same for every member of the project.
+_Avoid_: assets folder, uploads folder
+
 **Main file**:
-The `.tex` file a compile starts from; each project has exactly one.
+The file a project's document starts from: a `.tex` file a compile starts from, or the `.md` file a Markdown project opens with; each project has exactly one.
 _Avoid_: root file, entry point, main document
 
 **Outline**:
@@ -47,10 +55,20 @@ _Avoid_: open file, editor tab
 A tab that the next file opened takes over, until the member edits the file or keeps the tab open; a member has at most one.
 _Avoid_: temporary tab, italic tab
 
+### Rendering Markdown
+
+**Rendered view**:
+A Markdown file shown formatted next to the editor, made in each member's browser and updated as anyone types.
+_Avoid_: preview, render, live preview
+
+**Export**:
+A PDF a member makes from a rendered view and saves to their device; unlike the PDF of a LaTeX project, it isn't kept in the project.
+_Avoid_: print, download, PDF
+
 ### Compiling
 
 **Compile**:
-One run of LaTeX over a project's files, started by a member, that ends with an outcome and a log.
+One run of LaTeX over a LaTeX project's files, started by a member, that ends with an outcome and a log.
 _Avoid_: build, render
 
 **Outcome**:
@@ -65,7 +83,7 @@ _Avoid_: diagnostic, problem
 The full text LaTeX printed during a compile.
 
 **PDF**:
-The output of the project's last successful compile, the one every member sees; a later compile that fails leaves it in place.
+The output of a LaTeX project's last successful compile, the one every member sees; a later compile that fails leaves it in place.
 _Avoid_: output, preview, build
 
 **SyncTeX map**:
