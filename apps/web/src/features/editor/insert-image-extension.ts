@@ -3,6 +3,7 @@ import { EditorSelection, StateEffect, StateField, type Extension } from "@codem
 import { EditorView, ViewPlugin } from "@codemirror/view";
 import { toastUploadErrors, uploadFiles, type UploadTarget } from "@/features/files/upload";
 import {
+  buildMarkdownSnippet,
   buildTexSnippet,
   clipboardPrefersText,
   formatRefusalMessage,
@@ -81,6 +82,59 @@ function clipboardFiles(data: DataTransfer): File[] {
   return fromItems.length > 0 ? fromItems : [...data.files];
 }
 
+function canvasToPng(canvas: HTMLCanvasElement): Promise<Blob> {
+  return new Promise((resolve, reject) => {
+    canvas.toBlob((blob) => {
+      if (blob) resolve(blob);
+      else reject(new Error("Couldn't encode PNG"));
+    }, "image/png");
+  });
+}
+
+async function decodeImageElement(blob: Blob): Promise<HTMLImageElement> {
+  const url = URL.createObjectURL(blob);
+  try {
+    return await new Promise<HTMLImageElement>((resolve, reject) => {
+      const image = new Image();
+      image.onload = () => resolve(image);
+      image.onerror = () => reject(new Error("Couldn't decode image"));
+      image.src = url;
+    });
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
+async function convertImageToPng(blob: Blob): Promise<Blob> {
+  const canvas = document.createElement("canvas");
+  const context = canvas.getContext("2d");
+  if (!context) throw new Error("Canvas 2D context unavailable");
+
+  if (typeof createImageBitmap === "function") {
+    const bitmap = await createImageBitmap(blob);
+    try {
+      if (bitmap.width === 0 || bitmap.height === 0) {
+        throw new Error("Image has zero dimensions");
+      }
+      canvas.width = bitmap.width;
+      canvas.height = bitmap.height;
+      context.drawImage(bitmap, 0, 0);
+    } finally {
+      bitmap.close();
+    }
+    return canvasToPng(canvas);
+  }
+
+  const image = await decodeImageElement(blob);
+  if (image.naturalWidth === 0 || image.naturalHeight === 0) {
+    throw new Error("Image has zero dimensions");
+  }
+  canvas.width = image.naturalWidth;
+  canvas.height = image.naturalHeight;
+  context.drawImage(image, 0, 0);
+  return canvasToPng(canvas);
+}
+
 async function handleIncomingFiles(
   view: EditorView,
   host: ImageInsertHost,
@@ -90,15 +144,19 @@ async function handleIncomingFiles(
   from: number,
   to: number,
 ) {
+  const filePath = host.getFilePath();
+  const targetType = imageTargetType(filePath);
+  if (!targetType) return;
+
   const plan = planImageInsert({
     text: view.state.doc.toString(),
     from,
     to,
-    filePath: host.getFilePath(),
+    filePath,
     projectPaths: [...host.getProjectPaths(), ...session.inFlightPaths],
     projectFolders: host.getProjectFolders(),
-    projectTexts: host.getProjectTexSources(),
-    extraLabels: [...session.inFlightLabels],
+    projectTexts: targetType === "tex" ? host.getProjectTexSources() : undefined,
+    extraLabels: targetType === "tex" ? [...session.inFlightLabels] : undefined,
     files: files.map((file) => ({ name: file.name, type: file.type, source })),
     imageFolder: host.getImageFolder?.(),
   });
@@ -106,21 +164,43 @@ async function handleIncomingFiles(
   if (plan.refusals.length > 0) {
     toastUploadErrors(plan.refusals.map(formatRefusalMessage));
   }
-  if (plan.uploads.length === 0 || !plan.placement) return;
+  if (plan.uploads.length === 0 || !plan.targetType) return;
 
   const anchorId = ++session.nextAnchorId;
   for (const upload of plan.uploads) {
     session.inFlightPaths.add(upload.path);
-    session.inFlightLabels.add(upload.label);
+    if (upload.label) session.inFlightLabels.add(upload.label);
   }
   view.dispatch({ effects: addAnchor.of({ id: anchorId, from, to }) });
 
   try {
-    const result = await uploadFiles(
-      host.projectId,
-      host.project,
-      plan.uploads.map((upload) => ({ path: upload.path, data: files[upload.index]! })),
-    );
+    const conversionErrors: string[] = [];
+    const items: { path: string; data: Blob }[] = [];
+    for (const upload of plan.uploads) {
+      const file = files[upload.index]!;
+      if (!upload.convertToPng) {
+        items.push({ path: upload.path, data: file });
+        continue;
+      }
+      try {
+        items.push({ path: upload.path, data: await convertImageToPng(file) });
+      } catch {
+        conversionErrors.push(
+          formatRefusalMessage({
+            index: upload.index,
+            name: file.name,
+            reason: "Couldn't convert image to PNG",
+          }),
+        );
+      }
+    }
+    if (session.destroyed) return;
+    if (conversionErrors.length > 0) {
+      toastUploadErrors(conversionErrors);
+    }
+    if (items.length === 0) return;
+
+    const result = await uploadFiles(host.projectId, host.project, items);
     if (session.destroyed) return;
 
     const anchor = view.state.field(pendingImageAnchors).get(anchorId);
@@ -129,10 +209,15 @@ async function handleIncomingFiles(
 
     const uploadedPaths = new Set(result.uploaded.map((file) => file.path));
     const succeeded = plan.uploads.filter((upload) => uploadedPaths.has(upload.path));
-    const template = buildTexSnippet(succeeded, plan.placement);
+    const template =
+      plan.targetType === "md"
+        ? buildMarkdownSnippet(succeeded, host.getFilePath())
+        : plan.placement
+          ? buildTexSnippet(succeeded, plan.placement)
+          : null;
     if (!template) return;
 
-    if (plan.placement === "figure") {
+    if (plan.targetType === "md" || plan.placement === "figure") {
       if (view.state.selection.main.from === anchor.to && !view.state.selection.main.empty) {
         view.dispatch({ selection: EditorSelection.cursor(anchor.to) });
       }
@@ -149,7 +234,7 @@ async function handleIncomingFiles(
   } finally {
     for (const upload of plan.uploads) {
       session.inFlightPaths.delete(upload.path);
-      session.inFlightLabels.delete(upload.label);
+      if (upload.label) session.inFlightLabels.delete(upload.label);
     }
     if (!session.destroyed && view.state.field(pendingImageAnchors).has(anchorId)) {
       view.dispatch({ effects: removeAnchor.of(anchorId) });

@@ -2,6 +2,7 @@ import { nextSnippetField, prevSnippetField, snippet } from "@codemirror/autocom
 import { EditorState } from "@codemirror/state";
 import { describe, expect, test } from "vite-plus/test";
 import {
+  buildMarkdownSnippet,
   buildTexSnippet,
   clipboardPrefersText,
   formatRefusalMessage,
@@ -84,7 +85,9 @@ describe("insert image into .tex", () => {
         index: 0,
         path: "img/paste-2026-12-17-150409.png",
         label: "fig:1",
+        alt: "",
         source: "paste",
+        convertToPng: false,
       },
     ]);
     expect(emptyLine.refusals).toEqual([]);
@@ -234,21 +237,69 @@ describe("insert image into .tex", () => {
     expect(droppedWithExistingLabel.uploads[0]?.label).toBe("fig:plot-2");
   });
 
-  test("accepts PNG, JPEG and PDF, refuses SVG with PDF advice and non-image files", () => {
+  test("accepts PNG, JPEG and PDF as-is, converts WebP and GIF to PNG, refuses SVG and non-images", () => {
     const mixed = planAt("|", [
       DROP_PNG,
       { name: "photo.JPEG", type: "", source: "drop" },
       { name: "vector.pdf", type: "", source: "drop" },
+      { name: "anim.gif", type: "image/gif", source: "drop" },
+      { name: "pic.webp", type: "image/webp", source: "paste" },
+      { name: "clip.webp", type: "", source: "drop" },
       { name: "icon.svg", type: "image/svg+xml", source: "drop" },
       { name: "notes.zip", type: "application/zip", source: "drop" },
-      { name: "anim.gif", type: "image/gif", source: "paste" },
-      { name: "pic.webp", type: "image/webp", source: "paste" },
+      { name: "raw.bmp", type: "image/bmp", source: "drop" },
+      { name: "next.avif", type: "image/avif", source: "drop" },
     ]);
 
-    expect(mixed.uploads.map((u) => u.path)).toEqual([
-      "img/plot.png",
-      "img/photo.JPEG",
-      "img/vector.pdf",
+    expect(mixed.uploads).toEqual([
+      {
+        index: 0,
+        path: "img/plot.png",
+        label: "fig:plot",
+        alt: "",
+        source: "drop",
+        convertToPng: false,
+      },
+      {
+        index: 1,
+        path: "img/photo.JPEG",
+        label: "fig:photo",
+        alt: "",
+        source: "drop",
+        convertToPng: false,
+      },
+      {
+        index: 2,
+        path: "img/vector.pdf",
+        label: "fig:vector",
+        alt: "",
+        source: "drop",
+        convertToPng: false,
+      },
+      {
+        index: 3,
+        path: "img/anim.png",
+        label: "fig:anim",
+        alt: "",
+        source: "drop",
+        convertToPng: true,
+      },
+      {
+        index: 4,
+        path: "img/paste-2026-12-17-150409.png",
+        label: "fig:1",
+        alt: "",
+        source: "paste",
+        convertToPng: true,
+      },
+      {
+        index: 5,
+        path: "img/clip.png",
+        label: "fig:clip",
+        alt: "",
+        source: "drop",
+        convertToPng: true,
+      },
     ]);
     expect(mixed.refusals).toHaveLength(4);
     expect(mixed.refusals[0]?.name).toBe("icon.svg");
@@ -256,8 +307,20 @@ describe("insert image into .tex", () => {
     expect(mixed.refusals[0]?.reason).toMatch(/PDF/i);
     expect(formatRefusalMessage(mixed.refusals[0]!)).toBe(`icon.svg: ${mixed.refusals[0]!.reason}`);
     expect(mixed.refusals[1]?.name).toBe("notes.zip");
-    expect(mixed.refusals[2]?.name).toBe("anim.gif");
-    expect(mixed.refusals[3]?.name).toBe("pic.webp");
+    expect(mixed.refusals[2]?.name).toBe("raw.bmp");
+    expect(mixed.refusals[3]?.name).toBe("next.avif");
+
+    const webpCollision = planAt("|", [{ name: "anim.webp", type: "image/webp", source: "drop" }], {
+      projectPaths: ["main.tex", "img/anim.png"],
+    });
+    expect(webpCollision.uploads[0]).toEqual({
+      index: 0,
+      path: "img/anim-1.png",
+      label: "fig:anim-1",
+      alt: "",
+      source: "drop",
+      convertToPng: true,
+    });
   });
 
   test("prefers MIME type over filename extension when they disagree", () => {
@@ -272,8 +335,21 @@ describe("insert image into .tex", () => {
     expect(droppedJpegNamedPng.uploads[0]?.path).toBe("img/photo.jpg");
 
     const webpNamedJpg = planAt("|", [{ name: "photo.jpg", type: "image/webp", source: "drop" }]);
-    expect(webpNamedJpg.uploads).toEqual([]);
-    expect(webpNamedJpg.refusals).toHaveLength(1);
+    expect(webpNamedJpg.uploads).toEqual([
+      {
+        index: 0,
+        path: "img/photo.png",
+        label: "fig:photo",
+        alt: "",
+        source: "drop",
+        convertToPng: true,
+      },
+    ]);
+    expect(webpNamedJpg.refusals).toEqual([]);
+
+    const bmpNamedJpg = planAt("|", [{ name: "photo.jpg", type: "image/bmp", source: "drop" }]);
+    expect(bmpNamedJpg.uploads).toEqual([]);
+    expect(bmpNamedJpg.refusals).toHaveLength(1);
 
     const octetStreamPng = planAt("|", [
       { name: "plot.png", type: "application/octet-stream", source: "drop" },
@@ -324,7 +400,7 @@ describe("insert image into .tex", () => {
     ).toBe(true);
   });
 
-  test("ignores non-.tex files and handles empty snippet builds", () => {
+  test("ignores non-.tex and non-.md files and handles empty snippet builds", () => {
     const bib = planAt("|", [PASTE_PNG], { filePath: "refs.bib" });
     expect(bib).toEqual({
       targetType: null,
@@ -334,9 +410,8 @@ describe("insert image into .tex", () => {
       snippet: null,
     });
 
-    const md = planAt("|", [PASTE_PNG], { filePath: "README.md" });
-    expect(md.targetType).toBeNull();
     expect(buildTexSnippet([], "figure")).toBeNull();
+    expect(buildMarkdownSnippet([], "README.md")).toBeNull();
   });
 
   test("maps pending insertion anchors through concurrent edits", () => {
@@ -374,5 +449,182 @@ describe("insert image into .tex", () => {
     state = state.update({ effects: removePendingImageAnchor.of(1) }).state;
     expect(state.field(pendingImageAnchors).has(1)).toBe(false);
     expect(state.field(pendingImageAnchors).has(2)).toBe(true);
+  });
+});
+
+describe("insert image into .md", () => {
+  test("computes relative paths across root, sibling, same-folder, nested, and custom image folders", () => {
+    const root = planAt("|", [PASTE_PNG], {
+      filePath: "README.md",
+      projectPaths: ["README.md"],
+    });
+    expect(root.targetType).toBe("md");
+    expect(root.placement).toBeNull();
+    expect(root.uploads).toEqual([
+      {
+        index: 0,
+        path: "img/paste-2026-12-17-150409.png",
+        label: "",
+        alt: "",
+        source: "paste",
+        convertToPng: false,
+      },
+    ]);
+    expect(root.snippet).toBe("![${1}](img/paste-2026-12-17-150409.png)${0}");
+
+    const sibling = planAt("|", [PASTE_PNG], {
+      filePath: "notes/a.md",
+      projectPaths: ["notes/a.md"],
+    });
+    expect(sibling.uploads[0]?.path).toBe("img/paste-2026-12-17-150409.png");
+    expect(sibling.snippet).toBe("![${1}](../img/paste-2026-12-17-150409.png)${0}");
+
+    const sameFolder = planAt("|", [DROP_PNG], {
+      filePath: "img/notes.md",
+      projectPaths: ["img/notes.md"],
+    });
+    expect(sameFolder.uploads[0]?.path).toBe("img/plot.png");
+    expect(sameFolder.snippet).toBe("![${1:plot}](plot.png)${0}");
+
+    const nested = planAt("|", [DROP_PNG], {
+      filePath: "a/b/c.md",
+      projectPaths: ["a/b/c.md"],
+    });
+    expect(nested.snippet).toBe("![${1:plot}](../../img/plot.png)${0}");
+
+    const sharedAncestor = planAt("|", [DROP_PNG], {
+      filePath: "notes/sub/a.md",
+      projectPaths: ["notes/sub/a.md"],
+      imageFolder: "notes/img",
+    });
+    expect(sharedAncestor.uploads[0]?.path).toBe("notes/img/plot.png");
+    expect(sharedAncestor.snippet).toBe("![${1:plot}](../img/plot.png)${0}");
+
+    const childImageFolder = planAt("|", [DROP_PNG], {
+      filePath: "notes/a.md",
+      projectPaths: ["notes/a.md"],
+      imageFolder: "notes/assets",
+    });
+    expect(childImageFolder.snippet).toBe("![${1:plot}](assets/plot.png)${0}");
+
+    const rootImageFolderFromNested = planAt("|", [DROP_PNG], {
+      filePath: "notes/a.md",
+      projectPaths: ["notes/a.md"],
+      imageFolder: "",
+    });
+    expect(rootImageFolderFromNested.uploads[0]?.path).toBe("plot.png");
+    expect(rootImageFolderFromNested.snippet).toBe("![${1:plot}](../plot.png)${0}");
+
+    expect(
+      buildMarkdownSnippet([{ path: "img/my chart (1).png", alt: "chart" }], "notes/a.md"),
+    ).toBe("![${1:chart}](../img/my%20chart%20%281%29.png)${0}");
+  });
+
+  test("expands alt snippet fields for pasted, dropped, and multiple images one per line", () => {
+    const pasted = planAt("# Title\n\n|", [PASTE_PNG], {
+      filePath: "notes/a.md",
+      projectPaths: ["notes/a.md"],
+    });
+    const pastedSession = applySnippet("# Title\n\n", 9, pasted.snippet!);
+    expect(pastedSession.state.doc.toString()).toBe(
+      "# Title\n\n![](../img/paste-2026-12-17-150409.png)",
+    );
+    const altPos = pastedSession.state.doc.toString().indexOf("![") + 2;
+    expect(pastedSession.state.selection.main.from).toBe(altPos);
+    expect(pastedSession.state.selection.main.to).toBe(altPos);
+    expect(pastedSession.next()).toBe(true);
+    expect(pastedSession.state.selection.main.from).toBe(pastedSession.state.doc.length);
+
+    const droppedThree = planAt(
+      "|",
+      [
+        DROP_PNG,
+        { name: "My Chart (final).jpg", type: "image/jpeg", source: "drop" },
+        { name: "diagram [v2] {ok}.svg", type: "image/svg+xml", source: "drop" },
+      ],
+      {
+        filePath: "notes/a.md",
+        projectPaths: ["notes/a.md", "img/plot.png"],
+      },
+    );
+    expect(droppedThree.uploads.map((u) => u.path)).toEqual([
+      "img/plot-1.png",
+      "img/My-Chart-final.jpg",
+      "img/diagram-v2-ok.svg",
+    ]);
+    expect(droppedThree.uploads.map((u) => u.alt)).toEqual([
+      "plot",
+      "My Chart (final)",
+      "diagram v2 ok",
+    ]);
+
+    const multiSession = applySnippet("", 0, droppedThree.snippet!);
+    expect(multiSession.state.doc.toString()).toBe(
+      [
+        "![plot](../img/plot-1.png)",
+        "![My Chart (final)](../img/My-Chart-final.jpg)",
+        "![diagram v2 ok](../img/diagram-v2-ok.svg)",
+      ].join("\n"),
+    );
+
+    const sel = () => {
+      const { from, to } = multiSession.state.selection.main;
+      return multiSession.state.sliceDoc(from, to);
+    };
+    expect(sel()).toBe("plot");
+    expect(multiSession.next()).toBe(true);
+    expect(sel()).toBe("My Chart (final)");
+    expect(multiSession.next()).toBe(true);
+    expect(sel()).toBe("diagram v2 ok");
+    expect(multiSession.prev()).toBe(true);
+    expect(sel()).toBe("My Chart (final)");
+    expect(multiSession.next()).toBe(true);
+    expect(multiSession.next()).toBe(true);
+    expect(multiSession.state.selection.main.from).toBe(multiSession.state.doc.length);
+  });
+
+  test("accepts browser-displayable image formats including SVG and refuses non-images and PDFs", () => {
+    const mixed = planAt(
+      "|",
+      [
+        DROP_PNG,
+        DROP_JPG,
+        { name: "anim.gif", type: "image/gif", source: "drop" },
+        { name: "pic.webp", type: "image/webp", source: "drop" },
+        { name: "logo.svg", type: "image/svg+xml", source: "drop" },
+        { name: "photo.avif", type: "image/avif", source: "drop" },
+        { name: "bitmap.bmp", type: "image/bmp", source: "drop" },
+        { name: "favicon.ico", type: "image/x-icon", source: "drop" },
+        { name: "fallback.svg", type: "", source: "drop" },
+        DROP_PDF,
+        { name: "archive.zip", type: "application/zip", source: "drop" },
+        { name: "notes.txt", type: "text/plain", source: "drop" },
+        { name: "scan.tiff", type: "image/tiff", source: "drop" },
+      ],
+      {
+        filePath: "README.md",
+        projectPaths: ["README.md"],
+      },
+    );
+
+    expect(mixed.uploads.map((u) => u.path)).toEqual([
+      "img/plot.png",
+      "img/photo.jpg",
+      "img/anim.gif",
+      "img/pic.webp",
+      "img/logo.svg",
+      "img/photo.avif",
+      "img/bitmap.bmp",
+      "img/favicon.ico",
+      "img/fallback.svg",
+    ]);
+    expect(mixed.uploads.every((u) => !u.convertToPng)).toBe(true);
+    expect(mixed.refusals.map((r) => r.name)).toEqual([
+      "diagram.pdf",
+      "archive.zip",
+      "notes.txt",
+      "scan.tiff",
+    ]);
+    expect(mixed.refusals[0]?.reason).toMatch(/\.md/i);
   });
 });
