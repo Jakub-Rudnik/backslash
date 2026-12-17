@@ -23,6 +23,7 @@ import { FileDropZone } from "@/features/files/file-drop-zone";
 import type { FileTreeHandle } from "@/features/files/file-tree";
 import { LatexEditor, type EditorImageUpload, type Reveal } from "@/features/editor/latex-editor";
 import { PdfViewer, type PdfHighlight, type PdfPoint } from "@/features/compile/pdf-viewer";
+import { exportReaderPdf } from "@/features/reader/export-pdf";
 import { ReaderPane } from "@/features/reader/reader-pane";
 import { useSynctex } from "@/features/compile/use-synctex";
 import { FullPageMessage } from "@/features/auth/require-auth";
@@ -204,6 +205,7 @@ function ProjectEditor({
   const readOnly = collab.readOnly ?? role === "viewer";
   const compiles = type === "latex";
   const outputLabel = compiles ? "PDF" : "Reader";
+  const queryClient = useQueryClient();
   const build = useSharedBuild(session);
   const project = useProjectFiles(session, type);
   const { preferences, update: updatePreferences } = usePreferences();
@@ -476,6 +478,22 @@ function ProjectEditor({
           ]),
       ...(compiles && mainFile
         ? [{ id: "compile", title: "Compile", keys: "Ctrl+S", run: () => void compile() }]
+        : []),
+      ...(!compiles && session && synced
+        ? [
+            {
+              id: "export",
+              title: "Export",
+              run: () =>
+                void exportReaderPdf({
+                  projectId,
+                  files: project.files,
+                  session,
+                  activeId,
+                  queryClient,
+                }),
+            },
+          ]
         : []),
       ...(errors.length > 0
         ? [

@@ -1,94 +1,28 @@
 import type { DocFile } from "@backslash/shared/doc";
-import { Image01Icon, ImageNotFound01Icon } from "@hugeicons/core-free-icons";
+import { FileExportIcon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
-import { useQueries } from "@tanstack/react-query";
-import { toJsxRuntime, type Components } from "hast-util-to-jsx-runtime";
-import "katex/dist/katex.min.css";
-import {
-  createContext,
-  useContext,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  type ComponentPropsWithoutRef,
-} from "react";
-import { Fragment, jsx, jsxs } from "react/jsx-runtime";
+import { useQueries, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Button } from "@/components/ui/button";
 import type { CollabSession } from "@/features/editor/use-collab";
 import { useDocValue } from "@/features/editor/use-doc-value";
-import { previewType } from "@/features/files/mime";
-import { readerFile } from "@/features/reader/reader-file";
+import { exportReaderPdf } from "@/features/reader/export-pdf";
+import { ReaderContent } from "@/features/reader/reader-content";
+import {
+  blobQuery,
+  imageBlobRequests,
+  type ImageBlobRequest,
+  type ImageBlobState,
+} from "@/features/reader/reader-images";
+import { EMPTY_SOURCE, readMarkdownSource } from "@/features/reader/reader-source";
 import { renderMarkdown } from "@/features/reader/render-markdown";
-import { fetchBlob } from "@/lib/api";
-import "@/features/reader/reader.css";
-
-interface ReaderSource {
-  path: string | null;
-  text: string | null;
-}
-
-interface ImageBlobRequest {
-  key: string;
-  hash: string;
-  mime: string;
-}
-
-type ImageBlobState =
-  | { status: "loading" }
-  | { status: "error" }
-  | { status: "ready"; url: string };
-
-interface ReaderContextValue {
-  projectId: string;
-  filesByPath: Map<string, DocFile>;
-  images: Map<string, ImageBlobState>;
-  onOpenFile: (fileId: string) => void;
-}
-
-interface ReaderImgProps extends ComponentPropsWithoutRef<"img"> {
-  "data-reader-image"?: string;
-  "data-reader-path"?: string;
-}
-
-interface ReaderLinkProps extends ComponentPropsWithoutRef<"a"> {
-  "data-reader-link"?: string;
-  "data-reader-path"?: string;
-}
-
-const EMPTY_SOURCE: ReaderSource = { path: null, text: null };
-
-const ReaderContext = createContext<ReaderContextValue>({
-  projectId: "",
-  filesByPath: new Map(),
-  images: new Map(),
-  onOpenFile: () => {},
-});
-
-function imageMimeType(path: string): string | null {
-  const type = previewType(path);
-  return type?.startsWith("image/") ? type : null;
-}
-
-function blobKey(projectId: string, hash: string, mime: string): string {
-  return `${projectId}\0${hash}\0${mime}`;
-}
-
-function readMarkdownSource(session: CollabSession, activeId: string | null): ReaderSource {
-  const target = readerFile(session.doc, activeId);
-  if (!target) return EMPTY_SOURCE;
-  return { path: target.path, text: target.text.toJSON() };
-}
 
 function useReaderImages(
   projectId: string,
   requests: ImageBlobRequest[],
 ): Map<string, ImageBlobState> {
   const queries = useQueries({
-    queries: requests.map(({ hash, mime }) => ({
-      queryKey: ["blob", projectId, hash, mime],
-      queryFn: () => fetchBlob(projectId, hash, mime),
-      staleTime: Infinity,
-    })),
+    queries: requests.map(({ hash, mime }) => blobQuery(projectId, hash, mime)),
   });
 
   const cacheRef = useRef(new Map<string, { blob: Blob; url: string }>());
@@ -155,162 +89,6 @@ function useReaderImages(
   }, [requests, queries, urls]);
 }
 
-function ImagePlaceholder({
-  alt,
-  path,
-  loading,
-}: {
-  alt?: string;
-  path?: string;
-  loading?: boolean;
-}) {
-  const label = alt?.trim();
-  const detail = label && path && label !== path ? `${label} (${path})` : (path ?? label);
-  const accessibleLabel = loading
-    ? detail
-      ? `Loading image: ${detail}`
-      : "Loading image"
-    : detail
-      ? `Missing image: ${detail}`
-      : "Missing image";
-
-  return (
-    <span
-      className={
-        loading ? "reader-image-placeholder reader-image-loading" : "reader-image-placeholder"
-      }
-      role={loading ? "status" : "img"}
-      aria-label={accessibleLabel}
-    >
-      <HugeiconsIcon
-        icon={loading ? Image01Icon : ImageNotFound01Icon}
-        className="size-4 shrink-0"
-        aria-hidden="true"
-      />
-      <span className="reader-image-placeholder-text">
-        <span>
-          {loading ? "Loading image" : "Missing image"}
-          {label ? `: ${label}` : ""}
-        </span>
-        {path && path !== label ? (
-          <span className="reader-image-placeholder-path">{path}</span>
-        ) : null}
-      </span>
-    </span>
-  );
-}
-
-function ReaderImage({
-  "data-reader-image": kind,
-  "data-reader-path": readerPath,
-  src,
-  alt,
-  ...props
-}: ReaderImgProps) {
-  const { projectId, filesByPath, images } = useContext(ReaderContext);
-  const [failedSrc, setFailedSrc] = useState<string | null>(null);
-
-  if (kind === "external" && src) {
-    if (failedSrc === src) {
-      return <ImagePlaceholder alt={alt} path={src} />;
-    }
-    return <img {...props} src={src} alt={alt ?? ""} onError={() => setFailedSrc(src)} />;
-  }
-
-  if (kind === "project" && readerPath) {
-    const file = filesByPath.get(readerPath);
-    const mime = file?.kind === "blob" ? imageMimeType(file.path) : null;
-    if (!file || file.kind !== "blob" || !mime) {
-      return <ImagePlaceholder alt={alt} path={readerPath} />;
-    }
-    const state = images.get(blobKey(projectId, file.hash, mime));
-    if (!state || state.status === "loading") {
-      return <ImagePlaceholder alt={alt} path={readerPath} loading />;
-    }
-    if (state.status === "error" || failedSrc === state.url) {
-      return <ImagePlaceholder alt={alt} path={readerPath} />;
-    }
-    return (
-      <img {...props} src={state.url} alt={alt ?? ""} onError={() => setFailedSrc(state.url)} />
-    );
-  }
-
-  return <ImagePlaceholder alt={alt} path={readerPath} />;
-}
-
-function ReaderLink({
-  "data-reader-link": kind,
-  "data-reader-path": readerPath,
-  href,
-  title,
-  children,
-  ...props
-}: ReaderLinkProps) {
-  const { filesByPath, onOpenFile } = useContext(ReaderContext);
-
-  if (kind === "markdown" && readerPath) {
-    const target = filesByPath.get(readerPath);
-    if (target?.kind === "text") {
-      return (
-        <a
-          {...props}
-          href={href ?? readerPath}
-          title={title ?? readerPath}
-          onClick={(e) => {
-            e.preventDefault();
-            onOpenFile(target.id);
-          }}
-        >
-          {children}
-        </a>
-      );
-    }
-    return (
-      <span className="reader-missing-link" title={title ?? `Missing file: ${readerPath}`}>
-        {children}
-      </span>
-    );
-  }
-
-  if (kind === "missing") {
-    return (
-      <span
-        className="reader-missing-link"
-        title={title ?? (readerPath ? `Missing file: ${readerPath}` : "Missing file")}
-      >
-        {children}
-      </span>
-    );
-  }
-
-  if (kind === "unresolved") {
-    return (
-      <span className="reader-missing-link" title={title ?? readerPath}>
-        {children}
-      </span>
-    );
-  }
-
-  return (
-    <a {...props} href={href} title={title}>
-      {children}
-    </a>
-  );
-}
-
-const COMPONENTS: Partial<Components> = {
-  a: ReaderLink,
-  img: ReaderImage,
-  input: ({ checked, ...props }) => (
-    <input {...props} checked={Boolean(checked)} readOnly disabled />
-  ),
-  table: (props) => (
-    <div className="reader-table">
-      <table {...props} />
-    </div>
-  ),
-};
-
 export function ReaderPane({
   projectId,
   files,
@@ -344,34 +122,27 @@ export function ReaderPane({
     });
   }, [source.text, source.path, projectPaths]);
 
-  const requests = useMemo(() => {
-    if (!rendered) return [];
-    const seen = new Set<string>();
-    const list: ImageBlobRequest[] = [];
-    for (const path of rendered.imagePaths) {
-      const file = filesByPath.get(path);
-      if (!file || file.kind !== "blob") continue;
-      const mime = imageMimeType(file.path);
-      if (!mime) continue;
-      const key = blobKey(projectId, file.hash, mime);
-      if (seen.has(key)) continue;
-      seen.add(key);
-      list.push({ key, hash: file.hash, mime });
-    }
-    return list;
-  }, [rendered, filesByPath, projectId]);
+  const requests = useMemo(
+    () => (rendered ? imageBlobRequests(rendered.imagePaths, filesByPath, projectId) : []),
+    [rendered, filesByPath, projectId],
+  );
 
   const images = useReaderImages(projectId, requests);
 
-  const contextValue = useMemo<ReaderContextValue>(
-    () => ({ projectId, filesByPath, images, onOpenFile }),
-    [projectId, filesByPath, images, onOpenFile],
-  );
+  const queryClient = useQueryClient();
+  const [exporting, setExporting] = useState(false);
 
-  const content = useMemo(() => {
-    if (!rendered) return null;
-    return toJsxRuntime(rendered.tree, { Fragment, jsx, jsxs, components: COMPONENTS });
-  }, [rendered]);
+  async function exportPdf() {
+    if (!session) return;
+    setExporting(true);
+    try {
+      await exportReaderPdf({ projectId, files, session, activeId, queryClient });
+    } finally {
+      setExporting(false);
+    }
+  }
+
+  const empty = source.path === null || source.text?.trim() === "";
 
   let body;
   if (!synced) {
@@ -392,18 +163,33 @@ export function ReaderPane({
         This file is empty.
       </div>
     );
-  } else {
+  } else if (rendered) {
     body = (
-      <ReaderContext.Provider value={contextValue}>
-        <article className="reader-content mx-auto max-w-3xl px-6 py-8 sm:px-8">{content}</article>
-      </ReaderContext.Provider>
+      <ReaderContent
+        tree={rendered.tree}
+        className="reader-content mx-auto max-w-3xl px-6 py-8 sm:px-8"
+        projectId={projectId}
+        filesByPath={filesByPath}
+        images={images}
+        onOpenFile={onOpenFile}
+      />
     );
   }
 
   return (
     <>
-      <div className="flex h-10 shrink-0 items-center gap-2 border-b px-3 text-xs text-muted-foreground">
-        <span className="truncate font-mono">{source.path ?? "Reader"}</span>
+      <div className="flex h-10 shrink-0 items-center gap-2 border-b px-2 text-xs text-muted-foreground">
+        <span className="min-w-0 flex-1 truncate px-1 font-mono">{source.path ?? "Reader"}</span>
+        <Button
+          size="sm"
+          className="h-7"
+          onClick={() => void exportPdf()}
+          disabled={!synced || empty || exporting}
+          title="Save the rendered view as a PDF"
+        >
+          <HugeiconsIcon icon={FileExportIcon} data-icon="inline-start" />
+          Export
+        </Button>
       </div>
       <div className="min-h-0 flex-1 overflow-auto bg-background">{body}</div>
     </>
