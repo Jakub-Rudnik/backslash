@@ -11,6 +11,7 @@ import { LoginPage } from "./pages/login-page.tsx";
 import { ProjectPage } from "./pages/project-page.tsx";
 import { ResetPasswordPage } from "./pages/reset-password-page.tsx";
 import { queryClient } from "./lib/query-client.ts";
+import { Toaster } from "./components/ui/sonner.tsx";
 
 const router = createBrowserRouter([
   { path: "/login", element: <LoginPage mode="sign-in" /> },
@@ -62,6 +63,7 @@ createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <QueryClientProvider client={queryClient}>
       <RouterProvider router={router} />
+      <Toaster />
     </QueryClientProvider>
   </StrictMode>,
 );

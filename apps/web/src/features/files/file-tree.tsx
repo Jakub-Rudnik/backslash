@@ -12,7 +12,6 @@ import {
   Folder01Icon,
   FolderAddIcon,
   FolderMoveToIcon,
-  Loading03Icon,
   MoreHorizontalIcon,
   PencilEdit01Icon,
   StarIcon,
@@ -31,6 +30,7 @@ import {
   type ReactNode,
   type Ref,
 } from "react";
+import { toast } from "sonner";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -447,7 +447,7 @@ export function FileTree({
               () => project.validateFolderRename(item.path, to),
               () => project.renameFolder(item.path, to),
             );
-      if (error) upload.report(`Couldn't move ${item.path}: ${error}`);
+      if (error) toast.error(`Couldn't move ${item.path}: ${error}`);
       else moved = true;
     }
     setSelected(new Set());
@@ -515,7 +515,8 @@ export function FileTree({
     if (items.length === 0) return;
     e.preventDefault();
     if (containsMain(items, mainPath)) {
-      return upload.report("Can't delete the main file, choose another main file first");
+      toast.error("Can't delete the main file, choose another main file first");
+      return;
     }
     setDeleting(items);
   }
@@ -531,10 +532,11 @@ export function FileTree({
   }
 
   function download(item: Entry) {
-    const fail = (err: unknown) =>
-      upload.report(
+    const fail = (err: unknown) => {
+      toast.error(
         `Couldn't download ${item.path}: ${err instanceof Error ? err.message : String(err)}`,
       );
+    };
     if (item.kind === "folder") {
       const files = project.files.filter((f) => isInFolder(f.path, item.path));
       if (files.length === 0) return;
@@ -550,7 +552,7 @@ export function FileTree({
     try {
       await navigator.clipboard.writeText(path);
     } catch {
-      upload.report(`Couldn't copy ${path} to the clipboard`);
+      toast.error(`Couldn't copy ${path} to the clipboard`);
     }
   }
 
@@ -980,36 +982,6 @@ export function FileTree({
         </ContextMenuTrigger>
         <ContextMenuContent className="w-56">{menuContent}</ContextMenuContent>
       </ContextMenu>
-
-      {(upload.progress || upload.errors.length > 0) && (
-        <div className="max-h-40 shrink-0 overflow-y-auto border-t p-2 text-xs">
-          {upload.progress && (
-            <p className="flex items-center gap-1.5 text-muted-foreground">
-              <HugeiconsIcon icon={Loading03Icon} className="size-3.5 animate-spin" />
-              Uploading {upload.progress.done}/{upload.progress.total}…
-            </p>
-          )}
-          {upload.errors.length > 0 && (
-            <div className="flex items-start gap-1">
-              <ul className="min-w-0 flex-1 space-y-0.5 text-destructive">
-                {upload.errors.map((e) => (
-                  <li key={e} className="break-all">
-                    {e}
-                  </li>
-                ))}
-              </ul>
-              <button
-                type="button"
-                aria-label="Dismiss"
-                onClick={upload.dismissErrors}
-                className="cursor-pointer rounded p-0.5 text-muted-foreground hover:bg-muted"
-              >
-                <HugeiconsIcon icon={Cancel01Icon} className="size-3.5" />
-              </button>
-            </div>
-          )}
-        </div>
-      )}
 
       {referenceHint && (
         <div className="flex shrink-0 items-start gap-1 border-t p-2 text-xs text-muted-foreground">
