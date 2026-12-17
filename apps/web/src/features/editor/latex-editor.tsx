@@ -74,6 +74,8 @@ const FILE_ICON =
 
 const appTheme = EditorView.theme({
   "&": { backgroundColor: "var(--background)", color: "var(--foreground)" },
+  // The caret already shows focus; CodeMirror's dotted outline would draw under the tab strip.
+  "&.cm-focused": { outline: "none" },
   ".cm-content": { caretColor: "var(--foreground)" },
   ".cm-cursor, .cm-dropCursor": { borderLeftColor: "var(--foreground)" },
   ".cm-gutters": {

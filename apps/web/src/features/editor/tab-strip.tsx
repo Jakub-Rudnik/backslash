@@ -16,6 +16,17 @@ import { fileIcon } from "@/features/files/mime";
 const TAB_DRAG = "application/x-backslash-tab";
 const MAX_PEER_DOTS = 3;
 
+// Chrome-style: the active tab is the editor's own background, rounded on top, and its
+// outline curves out into the strip's bottom line ("feet"), so the two read as one surface.
+const FOOT =
+  "before:absolute before:bottom-0 before:size-[calc(var(--radius)+1px)] after:absolute after:bottom-0 after:size-[calc(var(--radius)+1px)] before:-left-[calc(var(--radius)+1px)] after:-right-[calc(var(--radius)+1px)] before:bg-[radial-gradient(circle_at_0_0,transparent_var(--radius),var(--border)_var(--radius),var(--border)_calc(var(--radius)+1px),var(--background)_calc(var(--radius)+1px))] after:bg-[radial-gradient(circle_at_100%_0,transparent_var(--radius),var(--border)_var(--radius),var(--border)_calc(var(--radius)+1px),var(--background)_calc(var(--radius)+1px))]";
+const ACTIVE_TAB = `z-1 border-border bg-background text-foreground ${FOOT}`;
+const INACTIVE_TAB =
+  "text-muted-foreground hover:text-foreground before:absolute before:inset-x-0.5 before:top-0.75 before:bottom-1 before:rounded-md before:transition-colors hover:before:bg-foreground/6";
+// A short line on each inactive tab's left, hidden next to the active or hovered tab.
+const SEPARATOR =
+  "absolute inset-y-2.5 -left-px w-px bg-border group-hover/tab:hidden [[data-tab]:first-child>&]:hidden [[data-active]+[data-tab]>&]:hidden [[data-tab]:hover+[data-tab]>&]:hidden";
+
 export interface TabActions {
   activate: (id: string) => void;
   keep: (id: string) => void;
@@ -113,7 +124,7 @@ export function TabStrip({ tabs, activeId, files, peers, errorCounts, actions }:
         onWheel={(e) => {
           if (e.deltaX === 0) e.currentTarget.scrollLeft += e.deltaY;
         }}
-        className="flex h-10 shrink-0 overflow-x-auto overflow-y-hidden border-b bg-muted/40 [scrollbar-width:none]"
+        className="flex h-10 shrink-0 items-end overflow-x-auto overflow-y-hidden bg-muted px-(--radius) shadow-[inset_0_-1px_0_var(--border)] [scrollbar-width:none] dark:bg-muted/40"
       >
         {open.map(({ tab, file }, i) => {
           const active = tab.id === activeId;
@@ -123,6 +134,7 @@ export function TabStrip({ tabs, activeId, files, peers, errorCounts, actions }:
             <div
               key={tab.id}
               data-tab={tab.id}
+              data-active={active || undefined}
               draggable
               title={file.path}
               onDragStart={(e) => {
@@ -151,23 +163,27 @@ export function TabStrip({ tabs, activeId, files, peers, errorCounts, actions }:
                 actions.close(tab.id);
               }}
               className={cn(
-                "group/tab relative flex h-full max-w-60 shrink-0 items-center border-r text-sm select-none",
-                active
-                  ? "bg-background text-foreground before:absolute before:inset-x-0 before:top-0 before:h-0.5 before:bg-brand"
-                  : "text-muted-foreground hover:bg-muted hover:text-foreground",
-                drop?.id === tab.id &&
-                  (drop.after
-                    ? "after:absolute after:inset-y-1 after:-right-px after:w-0.5 after:bg-primary"
-                    : "after:absolute after:inset-y-1 after:-left-px after:w-0.5 after:bg-primary"),
+                "group/tab relative flex h-8.5 max-w-60 shrink-0 items-center rounded-t-lg border border-b-0 border-transparent text-sm select-none",
+                active ? ACTIVE_TAB : INACTIVE_TAB,
               )}
             >
+              {!active && <span aria-hidden className={SEPARATOR} />}
+              {drop?.id === tab.id && (
+                <span
+                  aria-hidden
+                  className={cn(
+                    "absolute inset-y-1.5 z-10 w-0.5 rounded-full bg-primary",
+                    drop.after ? "-right-px" : "-left-px",
+                  )}
+                />
+              )}
               <button
                 type="button"
                 role="tab"
                 aria-selected={active}
                 onClick={() => actions.activate(tab.id)}
                 onDoubleClick={() => actions.keep(tab.id)}
-                className="flex h-full min-w-0 cursor-pointer items-center gap-1.5 pr-1 pl-3 outline-none focus-visible:ring-2 focus-visible:ring-ring/40 focus-visible:ring-inset"
+                className="relative flex h-full min-w-0 cursor-pointer items-center gap-1.5 rounded-[inherit] pr-1 pl-3 outline-none focus-visible:ring-2 focus-visible:ring-ring/40 focus-visible:ring-inset"
               >
                 <HugeiconsIcon icon={fileIcon(file)} className="size-4 shrink-0" />
                 <span
@@ -200,7 +216,7 @@ export function TabStrip({ tabs, activeId, files, peers, errorCounts, actions }:
                 title="Close (Alt+W)"
                 onClick={() => actions.close(tab.id)}
                 className={cn(
-                  "mr-1.5 flex size-5 shrink-0 cursor-pointer items-center justify-center rounded-md text-muted-foreground opacity-0 group-hover/tab:opacity-100 hover:bg-foreground/10 hover:text-foreground focus-visible:opacity-100 pointer-coarse:opacity-100",
+                  "relative mr-1.5 flex size-5 shrink-0 cursor-pointer items-center justify-center rounded-full text-muted-foreground opacity-0 group-hover/tab:opacity-100 hover:bg-foreground/10 hover:text-foreground focus-visible:opacity-100 pointer-coarse:opacity-100",
                   active && "opacity-100",
                 )}
               >
