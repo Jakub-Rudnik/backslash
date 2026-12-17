@@ -129,6 +129,9 @@ const TEX_NON_IMAGE_REFUSAL =
 const MD_NON_IMAGE_REFUSAL = "Only browser-supported images can be inserted into an .md file";
 const LABEL_PATTERN = /\\label\s*\{([^{}]*)\}/g;
 const ENVIRONMENT_PATTERN = /\\(begin|end)\s*\{([^{}]*)\}/g;
+const VERBATIM_BLOCK =
+  /\\begin\s*\{(verbatim\*?|Verbatim\*?|lstlisting|minted|comment)\}[\s\S]*?(?:\\end\s*\{\1\}|$)/g;
+const INLINE_VERB = /\\verb\*?([^a-zA-Z\s])[^\n]*?(?:\1|$)/gm;
 const FIGURE_BEGIN_LINE = /^(\s*)\\begin\s*\{figure\*?\}\s*(?:\[[^\]]*\])?\s*$/;
 const FIGURE_END_LINE = /^(\s*)\\end\s*\{figure\*?\}\s*$/;
 const FIGURE_ENVIRONMENTS = new Set(["figure", "figure*"]);
@@ -329,6 +332,14 @@ function stripLatexComments(text: string): string {
   return out;
 }
 
+function blank(match: string): string {
+  return match.replace(/[^\n]/g, " ");
+}
+
+function maskLatex(text: string): string {
+  return stripLatexComments(text.replace(VERBATIM_BLOCK, blank).replace(INLINE_VERB, blank));
+}
+
 export function extractTexLabels(text: string): Set<string> {
   const labels = new Set<string>();
   const cleaned = stripLatexComments(text);
@@ -429,7 +440,10 @@ function figureEdgeTarget(
     };
   } else if (end && beforeCommand) {
     if (lineStart === 0) return null;
-    const previous = lineBounds(cleaned, lineStart - 1, lineStart - 1);
+    let previous = lineBounds(cleaned, lineStart - 1, lineStart - 1);
+    while (previous.start > 0 && cleaned.slice(previous.start, previous.end).trim() === "") {
+      previous = lineBounds(cleaned, previous.start - 1, previous.start - 1);
+    }
     const previousIsBegin = FIGURE_BEGIN_LINE.test(cleaned.slice(previous.start, previous.end));
     contextPos = lineStart;
     target = {
@@ -456,8 +470,8 @@ function figureEdgeTarget(
 function texTargetAt(text: string, from: number, to: number): TexTarget {
   const clampedFrom = Math.max(0, Math.min(from, text.length));
   const clampedTo = Math.max(clampedFrom, Math.min(to, text.length));
-  const cleaned = stripLatexComments(text);
   const line = lineBounds(text, clampedFrom, clampedTo);
+  const cleaned = maskLatex(text.slice(0, line.end));
   const inline: TexTarget = {
     from: clampedFrom,
     to: clampedTo,

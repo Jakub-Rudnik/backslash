@@ -680,6 +680,16 @@ describe("insert image into a figure in .tex", () => {
     expect(placement("% \\begin{figure}\n|\n")).toBe("figure");
     expect(placement("\\begin{figure}\n% \\end{figure}\n\\end{figure}\n|")).toBe("figure");
     expect(placement("\\begin{table}\n\\end{table}\n|")).toBe("figure");
+
+    expect(placement("Use \\verb!\\begin{figure}! to float.\n|")).toBe("figure");
+    expect(placement("Use \\verb*+\\begin{figure}+ here.\n|")).toBe("figure");
+    expect(placement("\\begin{verbatim}\n\\begin{figure}\n\\end{verbatim}\n|")).toBe("figure");
+    expect(
+      placement(
+        "\\begin{figure}\n\\begin{lstlisting}\n\\end{figure}\n\\end{lstlisting}\n|\n\\end{figure}",
+      ),
+    ).toBe("subfigure");
+    expect(placement("\\begin{minted}{latex}\n\\begin{figure}\n|")).toBe("figure");
   });
 
   test("on a \\begin or \\end line of a figure, inserts on a new line before or after it", () => {
@@ -741,6 +751,24 @@ describe("insert image into a figure in .tex", () => {
         ...pastedSubfigure("    "),
         "  \\end{figure}",
         "\\end{document}",
+      ].join("\n"),
+    );
+    expect(
+      expand(
+        [
+          "  \\begin{figure}[htbp]",
+          "    \\includegraphics{img/old.png}",
+          "",
+          "  |\\end{figure}",
+        ].join("\n"),
+      ),
+    ).toBe(
+      [
+        "  \\begin{figure}[htbp]",
+        "    \\includegraphics{img/old.png}",
+        ...pastedSubfigure("    "),
+        "",
+        "  \\end{figure}",
       ].join("\n"),
     );
     expect(expand("\\begin{figure*}\n|\\end{figure*}")).toBe(
