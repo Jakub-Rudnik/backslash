@@ -1,7 +1,13 @@
 import { createBlobFile, createFile, listFiles } from "@backslash/shared/doc";
 import { describe, expect, test } from "vite-plus/test";
 import * as Y from "yjs";
-import { carriesFiles, readFileDrag, startFileDrag } from "./file-drag";
+import {
+  carriesFiles,
+  isOwnFileDrag,
+  readFileDrag,
+  readOwnFileDrag,
+  startFileDrag,
+} from "./file-drag";
 import { prepare } from "./upload-sources";
 
 const HASH = "a".repeat(64);
@@ -91,5 +97,32 @@ describe("dragging files between windows", () => {
     const forged = new Transfer();
     forged.setData("application/x-backslash-files", '{"projectId":"../etc","files":[]}');
     expect(() => readFileDrag(forged)).toThrow("unrecognized drag data");
+  });
+
+  test("reads full project paths for same-window tree drags and ignores other windows or projects", () => {
+    const doc = new Y.Doc();
+    createFile(doc, "chapters/intro.tex", "\\section{Intro}");
+    createBlobFile(doc, "img/plot.png", HASH, 10);
+    const [intro, plot] = listFiles(doc).toSorted((a, b) => a.path.localeCompare(b.path));
+
+    const dt = new Transfer();
+    startFileDrag(dt, "source-project", [
+      { file: intro!, path: "intro.tex" },
+      { file: plot!, path: "plot.png" },
+    ]);
+
+    expect(isOwnFileDrag(dt)).toBe(true);
+    expect(readOwnFileDrag(dt, "source-project")).toEqual([
+      { kind: "text", path: "chapters/intro.tex" },
+      { kind: "blob", path: "img/plot.png" },
+    ]);
+    expect(readOwnFileDrag(dt, "other-project")).toBeNull();
+    expect(isOwnFileDrag(inOtherWindow(dt))).toBe(false);
+    expect(readOwnFileDrag(inOtherWindow(dt), "source-project")).toBeNull();
+
+    const empty = new Transfer();
+    startFileDrag(empty, "source-project", []);
+    expect(isOwnFileDrag(empty)).toBe(false);
+    expect(readOwnFileDrag(empty, "source-project")).toBeNull();
   });
 });

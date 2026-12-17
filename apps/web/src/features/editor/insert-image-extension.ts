@@ -1,6 +1,12 @@
 import { snippet } from "@codemirror/autocomplete";
 import { EditorSelection, StateEffect, StateField, type Extension } from "@codemirror/state";
 import { EditorView, ViewPlugin } from "@codemirror/view";
+import {
+  isOwnDrag,
+  isOwnFileDrag,
+  readOwnFileDrag,
+  type DraggedProjectFile,
+} from "@/features/files/file-drag";
 import { toastUploadErrors, uploadFiles, type UploadTarget } from "@/features/files/upload";
 import {
   buildMarkdownSnippet,
@@ -9,6 +15,7 @@ import {
   formatRefusalMessage,
   imageTargetType,
   planImageInsert,
+  type ImageInsertPlan,
   type ImageSource,
 } from "./insert-image";
 
@@ -135,6 +142,30 @@ async function convertImageToPng(blob: Blob): Promise<Blob> {
   return canvasToPng(canvas);
 }
 
+function applyInsert(
+  view: EditorView,
+  plan: ImageInsertPlan,
+  template: string,
+  from: number,
+  to: number,
+  focus: boolean,
+) {
+  if (plan.targetType === "md" || plan.tex?.placement !== "inline") {
+    if (view.state.selection.main.from === to && !view.state.selection.main.empty) {
+      view.dispatch({ selection: EditorSelection.cursor(to) });
+    }
+    snippet(template)(view, null, from, to);
+  } else {
+    view.dispatch({
+      changes: { from, to, insert: template },
+      selection: EditorSelection.cursor(from + template.length),
+      scrollIntoView: true,
+      userEvent: "input",
+    });
+  }
+  if (focus) view.focus();
+}
+
 async function handleIncomingFiles(
   view: EditorView,
   host: ImageInsertHost,
@@ -218,20 +249,7 @@ async function handleIncomingFiles(
           : null;
     if (!template) return;
 
-    if (plan.targetType === "md" || plan.tex?.placement !== "inline") {
-      if (view.state.selection.main.from === anchor.to && !view.state.selection.main.empty) {
-        view.dispatch({ selection: EditorSelection.cursor(anchor.to) });
-      }
-      snippet(template)(view, null, anchor.from, anchor.to);
-    } else {
-      view.dispatch({
-        changes: { from: anchor.from, to: anchor.to, insert: template },
-        selection: EditorSelection.cursor(anchor.from + template.length),
-        scrollIntoView: true,
-        userEvent: "input",
-      });
-    }
-    if (source === "drop") view.focus();
+    applyInsert(view, plan, template, anchor.from, anchor.to, source === "drop");
   } finally {
     for (const upload of plan.uploads) {
       session.inFlightPaths.delete(upload.path);
@@ -242,6 +260,42 @@ async function handleIncomingFiles(
       view.dispatch({ effects: removeAnchor.of(anchorId) });
     }
   }
+}
+
+function handleTreeDrop(
+  view: EditorView,
+  host: ImageInsertHost,
+  session: ExtensionSession,
+  files: readonly DraggedProjectFile[],
+  pos: number,
+) {
+  const filePath = host.getFilePath();
+  const targetType = imageTargetType(filePath);
+  if (!targetType) return;
+
+  const plan = planImageInsert({
+    text: view.state.doc.toString(),
+    from: pos,
+    to: pos,
+    filePath,
+    projectPaths: [...host.getProjectPaths(), ...session.inFlightPaths],
+    projectFolders: host.getProjectFolders(),
+    projectTexts: targetType === "tex" ? host.getProjectTexSources() : undefined,
+    extraLabels: targetType === "tex" ? [...session.inFlightLabels] : undefined,
+    files: files.map((file) => ({
+      name: file.path,
+      type: file.kind === "text" ? "text/plain" : "",
+      source: "tree",
+    })),
+    imageFolder: host.getImageFolder?.(),
+  });
+
+  if (plan.refusals.length > 0) {
+    toastUploadErrors(plan.refusals.map(formatRefusalMessage));
+  }
+  if (!plan.snippet || !plan.targetType) return;
+
+  applyInsert(view, plan, plan.snippet, plan.from, plan.to, true);
 }
 
 export function imageDropAttribute(enabled: boolean): Extension {
@@ -257,20 +311,44 @@ export function imageInsertExtension(getHost: () => ImageInsertHost | null): Ext
   };
 
   function handleDragOver(event: DragEvent, view: EditorView) {
-    if (view.state.readOnly || !event.dataTransfer?.types.includes("Files")) return false;
+    const data = event.dataTransfer;
+    if (!data) return false;
+    const ownDrag = isOwnDrag(data);
+    if (!ownDrag && !data.types.includes("Files")) return false;
+    if (view.state.readOnly) {
+      if (!ownDrag) return false;
+      event.preventDefault();
+      data.dropEffect = "none";
+      return true;
+    }
     const host = getHost();
     if (!host || !imageTargetType(host.getFilePath())) return false;
     event.preventDefault();
-    event.dataTransfer.dropEffect = "copy";
+    data.dropEffect = ownDrag && !isOwnFileDrag(data) ? "none" : "copy";
     return false;
   }
 
   function handleDrop(event: DragEvent, view: EditorView) {
-    if (view.state.readOnly || !event.dataTransfer) return false;
-    const files = [...event.dataTransfer.files];
-    if (files.length === 0) return false;
+    const data = event.dataTransfer;
+    if (!data) return false;
+    const ownDrag = isOwnDrag(data);
+    if (view.state.readOnly) {
+      if (!ownDrag) return false;
+      event.preventDefault();
+      return true;
+    }
     const host = getHost();
     if (!host || !imageTargetType(host.getFilePath())) return false;
+    if (ownDrag) {
+      event.preventDefault();
+      const dragged = readOwnFileDrag(data, host.projectId);
+      if (!dragged || dragged.length === 0) return true;
+      const dropPos = view.posAtCoords({ x: event.clientX, y: event.clientY }, false);
+      handleTreeDrop(view, host, session, dragged, dropPos);
+      return true;
+    }
+    const files = [...data.files];
+    if (files.length === 0) return false;
     event.preventDefault();
     const dropPos = view.posAtCoords({ x: event.clientX, y: event.clientY }, false);
     void handleIncomingFiles(view, host, session, files, "drop", dropPos, dropPos);
