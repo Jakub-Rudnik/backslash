@@ -13,6 +13,7 @@ import { HugeiconsIcon } from "@hugeicons/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { cn } from "cn";
 import { Link, useParams } from "react-router";
+import { toast } from "sonner";
 import { AppHeader } from "@/components/app-header";
 import { CollabStatus } from "@/features/editor/collab-status";
 import { CompileErrors } from "@/features/compile/compile-errors";
@@ -223,9 +224,9 @@ function ProjectEditor({
   const pdf = build.pdf?.pdfHash ? pdfUrl(projectId, build.pdf.pdfHash) : null;
 
   function downloadZip() {
-    zipFiles(projectId, project.files, `${fileBase}.zip`).catch((err: unknown) =>
-      upload.report(`ZIP download failed: ${err instanceof Error ? err.message : String(err)}`),
-    );
+    zipFiles(projectId, project.files, `${fileBase}.zip`).catch((err: unknown) => {
+      toast.error(`ZIP download failed: ${err instanceof Error ? err.message : String(err)}`);
+    });
   }
   const { theme } = useTheme();
   const sidebar = useSidebar();
@@ -314,7 +315,7 @@ function ProjectEditor({
   async function jumpToPdf(file: string, line: number) {
     const spot = await synctex.spotFor(file, line);
     if (!spot) {
-      upload.report("No matching location in PDF");
+      toast.error("No matching location in PDF");
       return;
     }
     if (sidebar.phone) sidebar.setPhoneTab("pdf");
@@ -521,7 +522,7 @@ function ProjectEditor({
               isTexFile(file.path) ? (line) => void jumpToPdf(file.path, line) : undefined
             }
             jumpToPdfDisabled={!synctex.available}
-            onError={upload.report}
+            onError={(msg) => toast.error(msg)}
             active={file.id === activeId}
             focusKey={focusKey}
             position={tabs.positionOf(file.id)}
