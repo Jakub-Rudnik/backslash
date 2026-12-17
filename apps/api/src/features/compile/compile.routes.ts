@@ -52,7 +52,9 @@ export async function compileRoutes(
   app.post("/projects/:id/compile", async (req, reply) => {
     const access = await requireProject(db, req, reply, "viewer");
     if (!access) return reply;
-    if ((await getProjectType(db, access.projectId)) === "markdown") {
+    const type = await getProjectType(db, access.projectId);
+    if (!type) return reply.code(404).send({ error: "Project not found" });
+    if (type === "markdown") {
       return reply
         .code(409)
         .send({ error: "Markdown projects aren't compiled, export them instead" });

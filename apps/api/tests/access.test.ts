@@ -413,9 +413,15 @@ describe("project types", () => {
 
   test("compiling a Markdown project is refused before it is queued", async () => {
     const author = await signUp("exporter");
+    const stranger = await signUp("export-stranger");
     const notes = await createProject(author, "Notes", "markdown");
     createFile(docs.get(notes)!, "main.tex", SEED_SOURCE);
     const queued = jobs.size;
+    const hidden = await request(stranger, {
+      method: "POST",
+      url: `/api/projects/${notes}/compile`,
+    });
+    expect(hidden.statusCode).toBe(404);
     const res = await request(author, { method: "POST", url: `/api/projects/${notes}/compile` });
     expect(res.statusCode).toBe(409);
     expect(res.json<{ error: string }>().error).toMatch(/Markdown/);
