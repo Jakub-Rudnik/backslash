@@ -8,3 +8,4 @@ Ideas for Markdown projects after the first version ([ADR 0008](../adr/0008-mark
 - **Rendered views in LaTeX projects.** Notes and READMEs next to the `.tex` files; the component is the same.
 - **Scroll sync** between the editor and the rendered view, and a full-width reading mode.
 - **Export through pandoc.** `lualatex` in the compile sandbox, for better typography than printing, as a second export.
+- **Reading preferences.** Text size, column width and ignoring the project's style, per member, without changing the export ([ADR 0010](../adr/0010-reader-styles.md)).

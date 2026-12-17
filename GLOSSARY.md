@@ -61,6 +61,14 @@ _Avoid_: temporary tab, italic tab
 A Markdown file shown formatted next to the editor, made in each member's browser and updated as anyone types.
 _Avoid_: preview, render, live preview
 
+**Style**:
+How a Markdown project's rendered views and exports look: a built-in style, with the project's style sheet on top when it has one; the same for every member.
+_Avoid_: theme, look, skin
+
+**Style sheet**:
+A `.css` text file of a Markdown project, chosen to restyle its rendered views and exports.
+_Avoid_: custom CSS, stylesheet, theme file
+
 **Export**:
 A PDF a member makes from a rendered view and saves to their device; unlike the PDF of a LaTeX project, it isn't kept in the project.
 _Avoid_: print, download, PDF
