@@ -3,6 +3,7 @@ import { EditorState } from "@codemirror/state";
 import { describe, expect, test } from "vite-plus/test";
 import {
   buildTexSnippet,
+  clipboardPrefersText,
   formatRefusalMessage,
   planImageInsert,
   type ImageInsertInput,
@@ -164,6 +165,9 @@ describe("insert image into .tex", () => {
 
     const rootFolder = planAt("|", [DROP_JPG], { imageFolder: "" });
     expect(rootFolder.uploads[0]?.path).toBe("photo.jpg");
+
+    const dotFolder = planAt("|", [DROP_JPG], { imageFolder: "." });
+    expect(dotFolder.uploads[0]?.path).toBe("photo.jpg");
   });
 
   test("names pasted and dropped files and appends -1, -2 on collisions", () => {
@@ -254,6 +258,70 @@ describe("insert image into .tex", () => {
     expect(mixed.refusals[1]?.name).toBe("notes.zip");
     expect(mixed.refusals[2]?.name).toBe("anim.gif");
     expect(mixed.refusals[3]?.name).toBe("pic.webp");
+  });
+
+  test("prefers MIME type over filename extension when they disagree", () => {
+    const pastedJpegNamedPng = planAt("|", [
+      { name: "image.png", type: "image/jpeg", source: "paste" },
+    ]);
+    expect(pastedJpegNamedPng.uploads[0]?.path).toBe("img/paste-2026-12-17-150409.jpg");
+
+    const droppedJpegNamedPng = planAt("|", [
+      { name: "photo.png", type: "image/jpeg", source: "drop" },
+    ]);
+    expect(droppedJpegNamedPng.uploads[0]?.path).toBe("img/photo.jpg");
+
+    const webpNamedJpg = planAt("|", [{ name: "photo.jpg", type: "image/webp", source: "drop" }]);
+    expect(webpNamedJpg.uploads).toEqual([]);
+    expect(webpNamedJpg.refusals).toHaveLength(1);
+
+    const octetStreamPng = planAt("|", [
+      { name: "plot.png", type: "application/octet-stream", source: "drop" },
+    ]);
+    expect(octetStreamPng.uploads[0]?.path).toBe("img/plot.png");
+  });
+
+  test("prefers clipboard text over images except for OS file manager copies", () => {
+    expect(
+      clipboardPrefersText({
+        plainText: "Copied paragraph",
+        types: ["text/plain", "text/html", "Files"],
+        fileNames: ["image.png"],
+      }),
+    ).toBe(true);
+
+    expect(
+      clipboardPrefersText({
+        plainText: "",
+        types: ["text/html", "Files"],
+        fileNames: ["image.png"],
+      }),
+    ).toBe(false);
+
+    expect(
+      clipboardPrefersText({
+        plainText: "plot.png",
+        types: ["text/plain", "Files"],
+        fileNames: ["plot.png"],
+      }),
+    ).toBe(false);
+
+    expect(
+      clipboardPrefersText({
+        plainText: "file:///home/user/my%20plot.png",
+        types: ["text/plain", "text/uri-list", "Files"],
+        fileNames: ["my plot.png"],
+        uriList: "file:///home/user/my%20plot.png",
+      }),
+    ).toBe(false);
+
+    expect(
+      clipboardPrefersText({
+        plainText: "See plot.png for details",
+        types: ["text/plain", "Files"],
+        fileNames: ["plot.png"],
+      }),
+    ).toBe(true);
   });
 
   test("ignores non-.tex files and handles empty snippet builds", () => {

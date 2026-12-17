@@ -70,8 +70,11 @@ export function imageTargetType(filePath: string): ImageTargetType | null {
 }
 
 function normalizeImageFolder(folder: string): string {
-  const trimmed = folder.trim().replace(/^\/+|\/+$/g, "");
-  return trimmed ? sanitizePath(trimmed) : "";
+  const parts = folder
+    .trim()
+    .split(/[/\\]+/)
+    .filter((segment) => segment !== "" && segment !== "." && segment !== "..");
+  return parts.length > 0 ? sanitizePath(parts.join("/")) : "";
 }
 
 function pad2(value: number): string {
@@ -103,12 +106,13 @@ function classifyTexImage(
   if (ext === "svg" || mime === "image/svg+xml") {
     return { ok: false, reason: SVG_REFUSAL };
   }
+  if (mime && mime !== "application/octet-stream") {
+    const fromMime = MIME_TO_TEX_EXTENSION[mime];
+    if (fromMime) return { ok: true, ext: fromMime };
+    return { ok: false, reason: NON_IMAGE_REFUSAL };
+  }
   if (TEX_ACCEPTED_EXTENSIONS.has(ext)) {
     return { ok: true, ext };
-  }
-  const fromMime = MIME_TO_TEX_EXTENSION[mime];
-  if (fromMime) {
-    return { ok: true, ext: fromMime };
   }
   return { ok: false, reason: NON_IMAGE_REFUSAL };
 }
@@ -147,10 +151,59 @@ function allocatePath(
   return candidate;
 }
 
-function droppedBaseName(rawName: string, fallbackExt: string): string {
+function matchesTexExtension(ext: string, target: string): boolean {
+  return ext === target || (target === "jpg" && ext === "jpeg");
+}
+
+function droppedBaseName(rawName: string, targetExt: string): string {
   const clean = sanitizePath(baseFileName(rawName));
-  if (TEX_ACCEPTED_EXTENSIONS.has(extension(clean))) return clean;
-  return `${clean}.${fallbackExt}`;
+  const ext = extension(clean);
+  if (matchesTexExtension(ext, targetExt)) return clean;
+  if (TEX_ACCEPTED_EXTENSIONS.has(ext)) return `${splitName(clean).stem}.${targetExt}`;
+  return `${clean}.${targetExt}`;
+}
+
+export interface ClipboardSnapshot {
+  plainText: string;
+  types: readonly string[];
+  fileNames: readonly string[];
+  uriList?: string;
+}
+
+function fileNameFromLine(line: string): string {
+  const trimmed = line.trim();
+  const withoutScheme = trimmed.startsWith("file://") ? trimmed.slice("file://".length) : trimmed;
+  let decoded = withoutScheme;
+  try {
+    decoded = decodeURIComponent(withoutScheme);
+  } catch {
+    decoded = withoutScheme;
+  }
+  return baseFileName(decoded);
+}
+
+export function clipboardPrefersText(clipboard: ClipboardSnapshot): boolean {
+  if (clipboard.plainText === "") return false;
+  if (clipboard.fileNames.length === 0) return true;
+  if (clipboard.types.includes("text/html") || clipboard.types.includes("text/rtf")) {
+    return true;
+  }
+  const lines = clipboard.plainText
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line !== "");
+  if (lines.length === 0) return false;
+  if (clipboard.uriList) {
+    const uris = new Set(
+      clipboard.uriList
+        .split(/\r?\n/)
+        .map((line) => line.trim())
+        .filter((line) => line !== "" && !line.startsWith("#")),
+    );
+    if (lines.every((line) => uris.has(line))) return false;
+  }
+  const names = new Set(clipboard.fileNames.map((name) => baseFileName(name)));
+  return !lines.every((line) => names.has(fileNameFromLine(line)));
 }
 
 function stripLatexComments(text: string): string {

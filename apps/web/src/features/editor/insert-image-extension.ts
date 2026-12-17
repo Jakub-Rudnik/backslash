@@ -4,6 +4,7 @@ import { EditorView, ViewPlugin } from "@codemirror/view";
 import { toastUploadErrors, uploadFiles, type UploadTarget } from "@/features/files/upload";
 import {
   buildTexSnippet,
+  clipboardPrefersText,
   formatRefusalMessage,
   imageTargetType,
   planImageInsert,
@@ -132,12 +133,8 @@ async function handleIncomingFiles(
     if (!template) return;
 
     if (plan.placement === "figure") {
-      if (
-        anchor.from === anchor.to &&
-        view.state.selection.main.from === anchor.from &&
-        !view.state.selection.main.empty
-      ) {
-        view.dispatch({ selection: EditorSelection.cursor(anchor.from) });
+      if (view.state.selection.main.from === anchor.to && !view.state.selection.main.empty) {
+        view.dispatch({ selection: EditorSelection.cursor(anchor.to) });
       }
       snippet(template)(view, null, anchor.from, anchor.to);
     } else {
@@ -226,9 +223,19 @@ export function imageInsertExtension(getHost: () => ImageInsertHost | null): Ext
       paste(event, view) {
         if (view.state.readOnly) return false;
         const data = event.clipboardData;
-        if (!data || data.getData("text/plain") !== "") return false;
+        if (!data) return false;
         const files = clipboardFiles(data);
         if (files.length === 0) return false;
+        if (
+          clipboardPrefersText({
+            plainText: data.getData("text/plain"),
+            types: [...data.types],
+            fileNames: files.map((file) => file.name),
+            uriList: data.getData("text/uri-list"),
+          })
+        ) {
+          return false;
+        }
         const host = getHost();
         if (!host || !imageTargetType(host.getFilePath())) return false;
         event.preventDefault();
