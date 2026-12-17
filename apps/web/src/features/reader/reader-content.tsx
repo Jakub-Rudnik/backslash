@@ -1,6 +1,7 @@
 import { Image01Icon, ImageNotFound01Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import type { Root } from "hast";
+import type { BuiltInStyle } from "@backslash/shared/doc";
 import { toJsxRuntime, type Components } from "hast-util-to-jsx-runtime";
 import { createContext, useContext, useMemo, useState, type ComponentPropsWithoutRef } from "react";
 import { Fragment, jsx, jsxs } from "react/jsx-runtime";
@@ -25,7 +26,7 @@ interface ReaderLinkProps extends ComponentPropsWithoutRef<"a"> {
 
 interface ReaderContentProps extends ReaderContextValue {
   tree: Root;
-  style: string;
+  readerStyle: BuiltInStyle;
 }
 
 const ReaderContext = createContext<ReaderContextValue>({
@@ -188,7 +189,7 @@ const COMPONENTS: Partial<Components> = {
 
 export function ReaderContent({
   tree,
-  style,
+  readerStyle,
   filesByPath,
   images,
   onOpenFile,
@@ -203,7 +204,7 @@ export function ReaderContent({
   );
   return (
     <ReaderContext.Provider value={value}>
-      <article className="reader-content" data-style={style}>
+      <article className="reader-content" data-style={readerStyle}>
         {content}
       </article>
     </ReaderContext.Provider>

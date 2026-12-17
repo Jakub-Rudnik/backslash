@@ -30,6 +30,32 @@ describe("style sheet URLs", () => {
     expect(out).toBe('@import none; p { background: url("blob:x/\\"1") } q { cursor: none, auto }');
   });
 
+  test("decodes escapes in function names, at-rules and URLs", () => {
+    const css = [
+      "a { background: \\75 rl(/api/me); }",
+      '@\\69mport "\\2f api/x";',
+      'b { background: \\69 mage-set("y.png" 1x); }',
+      "c { background: url(\\2f\\2f evil.example/z.png); }",
+      "d { background: url(a\\).png); }",
+    ].join("\n");
+    expect(styleSheetUrls(css)).toEqual([
+      "/api/me",
+      "/api/x",
+      "y.png",
+      "//evil.example/z.png",
+      "a).png",
+    ]);
+    expect(rewriteStyleSheetUrls(css, () => null)).toBe(
+      [
+        "a { background: none; }",
+        "@\\69mport none;",
+        "b { background: \\69 mage-set(none 1x); }",
+        "c { background: none; }",
+        "d { background: none; }",
+      ].join("\n"),
+    );
+  });
+
   test("leaves a sheet without URLs as it is", () => {
     const css = "article { max-width: 40rem; } @media print { p { color: black } }";
     expect(rewriteStyleSheetUrls(css, () => "nope")).toBe(css);

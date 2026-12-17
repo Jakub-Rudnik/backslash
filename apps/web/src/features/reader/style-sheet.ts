@@ -19,7 +19,7 @@ const FONT_TYPES = new Map([
   ["otf", "font/otf"],
 ]);
 
-const IMAGE_SET = new Set(["image-set", "-webkit-image-set"]);
+const STRING_URL_FUNCTIONS = new Set(["url", "image-set", "-webkit-image-set", "image", "src"]);
 const BLOCKED = "none";
 
 export function fontMimeType(path: string): string | null {
@@ -28,6 +28,38 @@ export function fontMimeType(path: string): string | null {
 
 function isIdentChar(char: string | undefined): boolean {
   return char !== undefined && /[\w-]/.test(char);
+}
+
+function isEscape(css: string, i: number): boolean {
+  return css[i] === "\\" && i + 1 < css.length && css[i + 1] !== "\n";
+}
+
+function readEscape(css: string, start: number): { value: string; end: number } {
+  const hex = /^[0-9a-f]{1,6}/i.exec(css.slice(start + 1, start + 7));
+  if (!hex) return { value: css[start + 1] ?? "", end: start + 2 };
+  let end = start + 1 + hex[0].length;
+  if (/\s/.test(css[end] ?? "")) end++;
+  const code = Number.parseInt(hex[0], 16);
+  const valid = code > 0 && code <= 0x10ffff && (code < 0xd800 || code > 0xdfff);
+  return { value: valid ? String.fromCodePoint(code) : "\ufffd", end };
+}
+
+function readIdent(css: string, start: number): { value: string; end: number } {
+  let value = "";
+  let i = start;
+  while (i < css.length) {
+    if (isIdentChar(css[i])) {
+      value += css[i];
+      i++;
+    } else if (isEscape(css, i)) {
+      const escape = readEscape(css, i);
+      value += escape.value;
+      i = escape.end;
+    } else {
+      break;
+    }
+  }
+  return { value, end: i };
 }
 
 function skipSpace(css: string, i: number): number {
@@ -40,9 +72,12 @@ function readString(css: string, start: number): { value: string; end: number } 
   let value = "";
   let i = start + 1;
   while (i < css.length && css[i] !== quote && css[i] !== "\n") {
-    if (css[i] === "\\" && i + 1 < css.length) {
-      value += css[i + 1];
+    if (css[i] === "\\" && css[i + 1] === "\n") {
       i += 2;
+    } else if (isEscape(css, i)) {
+      const escape = readEscape(css, i);
+      value += escape.value;
+      i = escape.end;
     } else {
       value += css[i];
       i++;
@@ -58,9 +93,19 @@ function readUrl(css: string, open: number): { value: string; end: number } | nu
     i = skipSpace(css, string.end);
     return css[i] === ")" ? { value: string.value, end: i + 1 } : null;
   }
-  const close = css.indexOf(")", i);
-  if (close === -1) return null;
-  return { value: css.slice(i, close).trim(), end: close + 1 };
+  let value = "";
+  while (i < css.length && css[i] !== ")") {
+    if (isEscape(css, i)) {
+      const escape = readEscape(css, i);
+      value += escape.value;
+      i = escape.end;
+    } else {
+      value += css[i];
+      i++;
+    }
+  }
+  if (i >= css.length) return null;
+  return { value: value.trim(), end: i + 1 };
 }
 
 function findUrls(css: string): UrlToken[] {
@@ -77,22 +122,23 @@ function findUrls(css: string): UrlToken[] {
     }
     if (char === '"' || char === "'") {
       const string = readString(css, i);
-      if (afterImport || IMAGE_SET.has(functions.at(-1) ?? "")) {
+      if (afterImport || STRING_URL_FUNCTIONS.has(functions.at(-1) ?? "")) {
         tokens.push({ start: i, end: string.end, value: string.value, form: "string" });
       }
       afterImport = false;
       i = string.end;
       continue;
     }
-    if (char === "@" && /^@import\b/i.test(css.slice(i, i + 8))) {
-      afterImport = true;
-      i += 7;
+    if (char === "@") {
+      const atRule = readIdent(css, i + 1);
+      afterImport = atRule.value.toLowerCase() === "import";
+      i = Math.max(atRule.end, i + 1);
       continue;
     }
-    if (isIdentChar(char) && !isIdentChar(css[i - 1])) {
-      let end = i;
-      while (isIdentChar(css[end])) end++;
-      const name = css.slice(i, end).toLowerCase();
+    if (isIdentChar(char) || isEscape(css, i)) {
+      const ident = readIdent(css, i);
+      const end = ident.end;
+      const name = ident.value.toLowerCase();
       if (css[end] === "(") {
         if (name === "url") {
           const url = readUrl(css, end);

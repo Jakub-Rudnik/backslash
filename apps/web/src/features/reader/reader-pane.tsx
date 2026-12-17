@@ -16,6 +16,7 @@ import { blobQuery } from "@/features/reader/reader-images";
 import {
   READER_FRAME_SANDBOX,
   READER_FRAME_SRC,
+  type BlobRequest,
   type ReaderFile,
 } from "@/features/reader/reader-messages";
 import {
@@ -53,12 +54,15 @@ function ReaderView({ projectId, path, text, files, source, onOpenFile }: Reader
   const queryClient = useQueryClient();
   const dark = useDarkRoot();
   const openFile = useEffectEvent((fileId: string) => onOpenFile(fileId));
+  const fetchBlob = useEffectEvent(({ hash, mime }: BlobRequest) =>
+    queryClient.fetchQuery(blobQuery(projectId, hash, mime)),
+  );
 
   useEffect(() => {
     const frame = frameRef.current;
     if (!frame) return;
     const host = hostReaderFrame(frame, {
-      fetchBlob: ({ hash, mime }) => queryClient.fetchQuery(blobQuery(projectId, hash, mime)),
+      fetchBlob: (request) => fetchBlob(request),
       onOpenFile: (fileId) => openFile(fileId),
     });
     hostRef.current = host;
@@ -66,7 +70,7 @@ function ReaderView({ projectId, path, text, files, source, onOpenFile }: Reader
       host.dispose();
       hostRef.current = null;
     };
-  }, [projectId, queryClient]);
+  }, []);
 
   useEffect(() => {
     const frame = frameRef.current;

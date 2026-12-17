@@ -16,6 +16,7 @@ import {
   rewriteStyleSheetUrls,
   styleSheetTarget,
   styleSheetUrls,
+  type StyleSheetTarget,
 } from "@/features/reader/style-sheet";
 
 const SETTLE_TIMEOUT_MS = 10_000;
@@ -30,8 +31,13 @@ function blobRequest(file: ReaderFile | undefined, mime: string | null): BlobReq
   return { key: blobKey(file.hash, mime), hash: file.hash, mime };
 }
 
-function sheetAssetMime(path: string): string {
-  return imageMimeType(path) ?? fontMimeType(path) ?? "";
+function sheetAssetRequest(
+  target: StyleSheetTarget,
+  filesByPath: Map<string, ReaderFile>,
+): BlobRequest | null {
+  if (target.kind !== "project") return null;
+  const mime = imageMimeType(target.path) ?? fontMimeType(target.path);
+  return blobRequest(filesByPath.get(target.path), mime);
 }
 
 function themeCss(theme: ReaderTheme): string {
@@ -127,11 +133,11 @@ export function ReaderFrame() {
   const appOrigin = render?.appOrigin ?? "";
 
   const sheetTargets = useMemo(() => {
-    if (!sheet) return new Map<string, string | null>();
-    const targets = new Map<string, string | null>();
+    const targets = new Map<string, StyleSheetTarget>();
+    if (!sheet) return targets;
     for (const raw of styleSheetUrls(sheet.text)) {
       const target = styleSheetTarget(raw, sheet.path, appOrigin);
-      targets.set(raw, target?.kind === "external" ? target.url : (target?.path ?? null));
+      if (target) targets.set(raw, target);
     }
     return targets;
   }, [sheet, appOrigin]);
@@ -143,8 +149,7 @@ export function ReaderFrame() {
       if (request) list.set(request.key, request);
     }
     for (const target of sheetTargets.values()) {
-      if (target === null || /^https?:/.test(target)) continue;
-      const request = blobRequest(filesByPath.get(target), sheetAssetMime(target));
+      const request = sheetAssetRequest(target, filesByPath);
       if (request) list.set(request.key, request);
     }
     return [...list.values()];
@@ -176,9 +181,10 @@ export function ReaderFrame() {
   const sheetCss = useMemo(() => {
     if (!sheet) return "";
     return rewriteStyleSheetUrls(sheet.text, (raw) => {
-      const target = sheetTargets.get(raw) ?? null;
-      if (target === null || /^https?:/.test(target)) return target;
-      const request = blobRequest(filesByPath.get(target), sheetAssetMime(target));
+      const target = sheetTargets.get(raw);
+      if (!target) return null;
+      if (target.kind === "external") return target.url;
+      const request = sheetAssetRequest(target, filesByPath);
       const state = request ? blobs.get(request.key) : undefined;
       return state?.status === "ready" ? state.url : null;
     });
@@ -225,7 +231,7 @@ export function ReaderFrame() {
       <style>{sheetCss}</style>
       <ReaderContent
         tree={rendered.tree}
-        style={render.style}
+        readerStyle={render.style}
         filesByPath={filesByPath}
         images={blobs}
         onOpenFile={(fileId) => post({ type: "open-file", fileId })}
