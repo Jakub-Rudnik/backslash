@@ -66,11 +66,12 @@ export function serializeTabs(state: Tabs, positions: TabPositions) {
 export interface ProjectFileIds {
   fileIds: readonly string[];
   mainId: string | null;
+  /** Whether the main file, shown when no tabs are left, opens as a preview tab. */
+  preview: boolean;
 }
 
 export interface RestoreOptions extends ProjectFileIds {
   hashId: string | null;
-  preview: boolean;
 }
 
 export function openTab(state: Tabs, id: string, { preview }: { preview: boolean }): Tabs {
@@ -119,7 +120,7 @@ export function stepTab(state: Tabs, delta: number): Tabs {
   return { ...state, activeId: state.tabs[(at + delta + count) % count].id };
 }
 
-export function reconcileTabs(state: Tabs, { fileIds, mainId }: ProjectFileIds): Tabs {
+export function reconcileTabs(state: Tabs, { fileIds, mainId, preview }: ProjectFileIds): Tabs {
   const exists = new Set(fileIds);
   let next = state.tabs
     .filter((t) => !exists.has(t.id))
@@ -128,15 +129,17 @@ export function reconcileTabs(state: Tabs, { fileIds, mainId }: ProjectFileIds):
     next = { ...next, activeId: next.tabs[0].id };
   }
   if (next.tabs.length === 0 && mainId !== null && exists.has(mainId)) {
-    return { tabs: [{ id: mainId, preview: true }], activeId: mainId };
+    return { tabs: [{ id: mainId, preview }], activeId: mainId };
   }
   return next;
 }
 
-export function restoreTabs(stored: Tabs, { hashId, preview, ...files }: RestoreOptions): Tabs {
+export function restoreTabs(stored: Tabs, { hashId, ...files }: RestoreOptions): Tabs {
   const kept = reconcileTabs(stored, { ...files, mainId: null });
   const opened =
-    hashId !== null && files.fileIds.includes(hashId) ? openTab(kept, hashId, { preview }) : kept;
+    hashId !== null && files.fileIds.includes(hashId)
+      ? openTab(kept, hashId, { preview: files.preview })
+      : kept;
   return reconcileTabs(opened, files);
 }
 

@@ -44,13 +44,13 @@ export function useTabs({ projectId, files, mainId, ready, previewTabs }: TabsOp
   const positions = useRef(stored.positions);
   const [state, setState] = useState<Tabs | null>(null);
   const fileIds = useMemo(() => files.map((f) => f.id), [files]);
-  const project = { fileIds, mainId };
+  const project = { fileIds, mainId, preview: previewTabs };
 
   let tabs = state ?? NO_TABS;
   if (ready) {
     tabs =
       state === null
-        ? restoreTabs(stored, { ...project, hashId: readHash(), preview: previewTabs })
+        ? restoreTabs(stored, { ...project, hashId: readHash() })
         : reconcileTabs(state, project);
     if (tabs !== state) setState(tabs);
   }

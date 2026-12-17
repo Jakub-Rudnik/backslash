@@ -499,6 +499,7 @@ function ProjectEditor({
             position={tabs.positionOf(file.id)}
             onPositionChange={(position) => tabs.setPosition(file.id, position)}
             onEdit={tab.preview ? () => tabs.keep(file.id) : undefined}
+            onRevealed={() => setReveal((prev) => (prev?.fileId === file.id ? null : prev))}
             className={cn("absolute inset-0", file.id !== activeId && "invisible")}
           />
         ))}

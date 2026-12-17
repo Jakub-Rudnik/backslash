@@ -121,7 +121,7 @@ describe("moving between tabs", () => {
 describe("keeping tabs in step with the project", () => {
   test("a deleted file's tab closes and its neighbour becomes active", () => {
     const state = { ...openAll(["a", "b", "c"]), activeId: "b" };
-    expect(reconcileTabs(state, { fileIds: ["a", "c"], mainId: "a" })).toEqual({
+    expect(reconcileTabs(state, { fileIds: ["a", "c"], mainId: "a", preview: true })).toEqual({
       tabs: [
         { id: "a", preview: false },
         { id: "c", preview: false },
@@ -130,13 +130,17 @@ describe("keeping tabs in step with the project", () => {
     });
   });
 
-  test("with no tabs left, the main file shows as a preview tab", () => {
-    const files = { fileIds: ["main", "a"], mainId: "main" };
-    expect(reconcileTabs(openAll(["a"]), { ...files, fileIds: ["main"] })).toEqual({
+  test("with no tabs left, the main file shows as a preview tab, or a regular one with previews off", () => {
+    const files = { fileIds: ["main"], mainId: "main" };
+    expect(reconcileTabs(openAll(["a"]), { ...files, preview: true })).toEqual({
       tabs: [{ id: "main", preview: true }],
       activeId: "main",
     });
-    expect(reconcileTabs(NO_TABS, { fileIds: [], mainId: null })).toEqual(NO_TABS);
+    expect(reconcileTabs(openAll(["a"]), { ...files, preview: false })).toEqual({
+      tabs: [{ id: "main", preview: false }],
+      activeId: "main",
+    });
+    expect(reconcileTabs(NO_TABS, { fileIds: [], mainId: null, preview: true })).toEqual(NO_TABS);
   });
 });
 
@@ -169,7 +173,7 @@ describe("restoring tabs on load", () => {
     ]);
   });
 
-  test("with nothing stored, the hash file or else the main file opens as a preview tab", () => {
+  test("with nothing stored, the hash file or else the main file opens, as a preview tab when previews are on", () => {
     expect(restoreTabs(NO_TABS, { ...files, hashId: null, preview: true })).toEqual({
       tabs: [{ id: "main", preview: true }],
       activeId: "main",
@@ -177,6 +181,10 @@ describe("restoring tabs on load", () => {
     expect(restoreTabs(NO_TABS, { ...files, hashId: "c", preview: true })).toEqual({
       tabs: [{ id: "c", preview: true }],
       activeId: "c",
+    });
+    expect(restoreTabs(NO_TABS, { ...files, hashId: null, preview: false })).toEqual({
+      tabs: [{ id: "main", preview: false }],
+      activeId: "main",
     });
   });
 });

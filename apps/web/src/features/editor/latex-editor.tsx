@@ -60,6 +60,8 @@ type LatexEditorProps = {
   position: TabPosition | null;
   onPositionChange: (position: TabPosition) => void;
   onEdit?: () => void;
+  /** Called once `reveal` has been applied, so a later remount doesn't jump to it again. */
+  onRevealed?: () => void;
 };
 
 const fullHeight = EditorView.theme({
@@ -198,6 +200,7 @@ export function LatexEditor({
   position,
   onPositionChange,
   onEdit,
+  onRevealed,
 }: LatexEditorProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const viewRef = useRef<EditorView | null>(null);
@@ -213,6 +216,7 @@ export function LatexEditor({
   const positionRef = useRef(position);
   const onPositionChangeRef = useRef(onPositionChange);
   const onEditRef = useRef(onEdit);
+  const onRevealedRef = useRef(onRevealed);
   const focusKeyRef = useRef(focusKey);
 
   useEffect(() => {
@@ -265,6 +269,7 @@ export function LatexEditor({
     viewRef.current = view;
     return () => {
       view.scrollDOM.removeEventListener("scroll", report);
+      if (ownsCursor(awareness, ytext)) awareness?.setLocalStateField("cursor", null);
       view.destroy();
       undoManager.destroy();
       viewRef.current = null;
@@ -298,13 +303,15 @@ export function LatexEditor({
       effects: EditorView.scrollIntoView(line.from, { y: "center" }),
     });
     view.focus();
+    onRevealedRef.current?.();
   }, [reveal, ytext]);
 
   useEffect(() => {
     onLineWrapChangeRef.current = onLineWrapChange;
     onPositionChangeRef.current = onPositionChange;
     onEditRef.current = onEdit;
-  }, [onLineWrapChange, onPositionChange, onEdit]);
+    onRevealedRef.current = onRevealed;
+  }, [onLineWrapChange, onPositionChange, onEdit, onRevealed]);
 
   useEffect(() => {
     if (focusKeyRef.current === focusKey) return;
