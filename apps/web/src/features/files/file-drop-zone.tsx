@@ -2,11 +2,17 @@ import { Upload04Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { cn } from "cn";
 import { useState, type DragEvent, type ReactNode } from "react";
+import { EDITOR_IMAGE_DROP } from "@/features/editor/insert-image-extension";
 import { carriesFiles } from "@/features/files/file-drag";
 import { FILE_TREE_DROP } from "@/features/files/file-tree";
 
 const overTree = (e: DragEvent) =>
   e.target instanceof Element && !!e.target.closest(FILE_TREE_DROP);
+
+const overEditor = (e: DragEvent) =>
+  e.dataTransfer.types.includes("Files") &&
+  e.target instanceof Element &&
+  !!e.target.closest(EDITOR_IMAGE_DROP);
 
 export function FileDropZone({
   readOnly,
@@ -22,7 +28,7 @@ export function FileDropZone({
   const [dragging, setDragging] = useState(false);
 
   function intercept(e: DragEvent) {
-    if (!carriesFiles(e.dataTransfer) || (!readOnly && overTree(e))) {
+    if (!carriesFiles(e.dataTransfer) || (!readOnly && (overTree(e) || overEditor(e)))) {
       setDragging(false);
       return false;
     }
