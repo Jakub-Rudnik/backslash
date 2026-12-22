@@ -546,7 +546,7 @@ describe("MCP scope, role, and allowlist matrix", () => {
       isToolError(
         await viewer.client.callTool({
           name: "get_project",
-          arguments: { projectId: latexProjectId },
+          arguments: { project_id: latexProjectId },
         }),
       ),
     ).toBe(false);
@@ -554,14 +554,14 @@ describe("MCP scope, role, and allowlist matrix", () => {
       isToolError(
         await viewer.client.callTool({
           name: "read_file",
-          arguments: { projectId: latexProjectId, path: "main.tex" },
+          arguments: { project_id: latexProjectId, path: "main.tex" },
         }),
       ),
     ).toBe(false);
     const viewerWrite = await viewer.client.callTool({
       name: "edit_file",
       arguments: {
-        projectId: latexProjectId,
+        project_id: latexProjectId,
         path: "main.tex",
         edits: [{ old_string: "Hello world.", new_string: "Hacked." }],
       },
@@ -572,7 +572,7 @@ describe("MCP scope, role, and allowlist matrix", () => {
       isToolError(
         await viewer.client.callTool({
           name: "compile",
-          arguments: { projectId: latexProjectId },
+          arguments: { project_id: latexProjectId },
         }),
       ),
     ).toBe(false);
@@ -581,7 +581,7 @@ describe("MCP scope, role, and allowlist matrix", () => {
     const stranger = await connectAsToken(strangerTok.token);
     const strangerGet = await stranger.client.callTool({
       name: "get_project",
-      arguments: { projectId: latexProjectId },
+      arguments: { project_id: latexProjectId },
     });
     expect(isToolError(strangerGet)).toBe(true);
     expect(callText(strangerGet)).toMatch(/not found/i);
@@ -596,7 +596,7 @@ describe("MCP scope, role, and allowlist matrix", () => {
     const editRes = await editor.client.callTool({
       name: "edit_file",
       arguments: {
-        projectId: latexProjectId,
+        project_id: latexProjectId,
         path: "main.tex",
         edits: [{ old_string: "Hello world.", new_string: "Hello editor." }],
       },
@@ -622,7 +622,7 @@ describe("MCP scope, role, and allowlist matrix", () => {
 
     const denied = await conn.client.callTool({
       name: "get_project",
-      arguments: { projectId: secondProjectId },
+      arguments: { project_id: secondProjectId },
     });
     expect(isToolError(denied)).toBe(true);
     expect(callText(denied)).toMatch(/not allowed|not found/i);
@@ -660,7 +660,7 @@ describe("MCP tools, resources, and prompt flows", () => {
       const mdInfo = callText(
         await client.callTool({
           name: "get_project",
-          arguments: { projectId: markdownProjectId },
+          arguments: { project_id: markdownProjectId },
         }),
       );
       expect(mdInfo).toContain("type: markdown");
@@ -670,7 +670,7 @@ describe("MCP tools, resources, and prompt flows", () => {
       const filesText = callText(
         await client.callTool({
           name: "list_files",
-          arguments: { projectId: latexProjectId },
+          arguments: { project_id: latexProjectId },
         }),
       );
       expect(filesText).toContain("main.tex | text");
@@ -682,7 +682,7 @@ describe("MCP tools, resources, and prompt flows", () => {
       const prefixed = callText(
         await client.callTool({
           name: "list_files",
-          arguments: { projectId: latexProjectId, prefix: "chapters/" },
+          arguments: { project_id: latexProjectId, prefix: "chapters/" },
         }),
       );
       expect(prefixed).toContain("chapters/ch1.tex");
@@ -691,7 +691,7 @@ describe("MCP tools, resources, and prompt flows", () => {
       const readSlice = callText(
         await client.callTool({
           name: "read_file",
-          arguments: { projectId: latexProjectId, path: "chapters/ch1.tex", offset: 2, limit: 2 },
+          arguments: { project_id: latexProjectId, path: "chapters/ch1.tex", offset: 2, limit: 2 },
         }),
       );
       expect(readSlice).toMatch(/^chapters\/ch1\.tex \| lines 2-3\/6 \| v:[a-f0-9]{12}/);
@@ -701,7 +701,7 @@ describe("MCP tools, resources, and prompt flows", () => {
 
       const readBlob = await client.callTool({
         name: "read_file",
-        arguments: { projectId: latexProjectId, path: "img/fig.png" },
+        arguments: { project_id: latexProjectId, path: "img/fig.png" },
       });
       expect(isToolError(readBlob)).toBe(false);
       expect(callText(readBlob)).toContain("img/fig.png | uploaded | 14B");
@@ -710,7 +710,7 @@ describe("MCP tools, resources, and prompt flows", () => {
         await client.callTool({
           name: "search_project",
           arguments: {
-            projectId: latexProjectId,
+            project_id: latexProjectId,
             query: "Second|Third",
             regex: true,
             glob: "chapters/*.tex",
@@ -725,7 +725,7 @@ describe("MCP tools, resources, and prompt flows", () => {
 
       const badRegex = await client.callTool({
         name: "search_project",
-        arguments: { projectId: latexProjectId, query: "[unclosed", regex: true },
+        arguments: { project_id: latexProjectId, query: "[unclosed", regex: true },
       });
       expect(isToolError(badRegex)).toBe(true);
       expect(callText(badRegex)).toMatch(/Invalid regex/);
@@ -733,7 +733,7 @@ describe("MCP tools, resources, and prompt flows", () => {
       const latexOutline = callText(
         await client.callTool({
           name: "get_outline",
-          arguments: { projectId: latexProjectId },
+          arguments: { project_id: latexProjectId },
         }),
       );
       expect(latexOutline).toContain("Introduction (main.tex:3)");
@@ -742,7 +742,7 @@ describe("MCP tools, resources, and prompt flows", () => {
       const mdOutline = callText(
         await client.callTool({
           name: "get_outline",
-          arguments: { projectId: markdownProjectId },
+          arguments: { project_id: markdownProjectId },
         }),
       );
       expect(mdOutline).toContain("Intro (README.md:1)");
@@ -751,7 +751,7 @@ describe("MCP tools, resources, and prompt flows", () => {
       const writeNew = await client.callTool({
         name: "write_file",
         arguments: {
-          projectId: latexProjectId,
+          project_id: latexProjectId,
           path: "chapters/ch2.tex",
           content: "\\section{Two}\nAlpha beta alpha.\n",
         },
@@ -763,7 +763,7 @@ describe("MCP tools, resources, and prompt flows", () => {
 
       const overwriteBlocked = await client.callTool({
         name: "write_file",
-        arguments: { projectId: latexProjectId, path: "chapters/ch2.tex", content: "new" },
+        arguments: { project_id: latexProjectId, path: "chapters/ch2.tex", content: "new" },
       });
       expect(isToolError(overwriteBlocked)).toBe(true);
       expect(callText(overwriteBlocked)).toMatch(/expected_version/);
@@ -771,7 +771,7 @@ describe("MCP tools, resources, and prompt flows", () => {
       const overwriteOk = await client.callTool({
         name: "write_file",
         arguments: {
-          projectId: latexProjectId,
+          project_id: latexProjectId,
           path: "chapters/ch2.tex",
           content: "\\section{Two}\nfoo and foo\n",
           expected_version: ch2Ver,
@@ -782,7 +782,7 @@ describe("MCP tools, resources, and prompt flows", () => {
       const editAll = await client.callTool({
         name: "edit_file",
         arguments: {
-          projectId: latexProjectId,
+          project_id: latexProjectId,
           path: "chapters/ch2.tex",
           edits: [{ old_string: "foo", new_string: "bar", replace_all: true }],
         },
@@ -792,7 +792,7 @@ describe("MCP tools, resources, and prompt flows", () => {
         callText(
           await client.callTool({
             name: "read_file",
-            arguments: { projectId: latexProjectId, path: "chapters/ch2.tex" },
+            arguments: { project_id: latexProjectId, path: "chapters/ch2.tex" },
           }),
         ),
       ).toContain("2: bar and bar");
@@ -802,7 +802,7 @@ describe("MCP tools, resources, and prompt flows", () => {
           await client.callTool({
             name: "move_path",
             arguments: {
-              projectId: latexProjectId,
+              project_id: latexProjectId,
               from: "chapters/ch2.tex",
               to: "chapters/renamed.tex",
             },
@@ -814,40 +814,40 @@ describe("MCP tools, resources, and prompt flows", () => {
         callText(
           await client.callTool({
             name: "set_main_file",
-            arguments: { projectId: latexProjectId, path: "chapters/renamed.tex" },
+            arguments: { project_id: latexProjectId, path: "chapters/renamed.tex" },
           }),
         ),
       ).toBe("ok | mainFile: chapters/renamed.tex");
 
       const badMain = await client.callTool({
         name: "set_main_file",
-        arguments: { projectId: latexProjectId, path: "img/fig.png" },
+        arguments: { project_id: latexProjectId, path: "img/fig.png" },
       });
       expect(isToolError(badMain)).toBe(true);
 
       await client.callTool({
         name: "set_main_file",
-        arguments: { projectId: latexProjectId, path: "main.tex" },
+        arguments: { project_id: latexProjectId, path: "main.tex" },
       });
       expect(
         callText(
           await client.callTool({
             name: "delete_file",
-            arguments: { projectId: latexProjectId, path: "chapters/renamed.tex" },
+            arguments: { project_id: latexProjectId, path: "chapters/renamed.tex" },
           }),
         ),
       ).toBe("ok | deleted chapters/renamed.tex");
 
       const mdCompile = await client.callTool({
         name: "compile",
-        arguments: { projectId: markdownProjectId },
+        arguments: { project_id: markdownProjectId },
       });
       expect(isToolError(mdCompile)).toBe(true);
       expect(callText(mdCompile)).toMatch(/Markdown/);
 
       const progressEvents: number[] = [];
       const compileOk = await client.callTool(
-        { name: "compile", arguments: { projectId: latexProjectId } },
+        { name: "compile", arguments: { project_id: latexProjectId } },
         undefined,
         {
           onprogress: (p) => void progressEvents.push(p.progress),
@@ -856,13 +856,13 @@ describe("MCP tools, resources, and prompt flows", () => {
       expect(isToolError(compileOk)).toBe(false);
       const compileOkText = callText(compileOk);
       expect(compileOkText).toContain("outcome: success");
-      expect(compileOkText).toContain(`url:http://localhost:5173/projects/${latexProjectId}`);
+      expect(compileOkText).toContain(`open:http://localhost:5173/projects/${latexProjectId}`);
       expect(progressEvents.length).toBeGreaterThan(0);
 
       const noLogResult = callText(
         await client.callTool({
           name: "get_compile_result",
-          arguments: { projectId: latexProjectId },
+          arguments: { project_id: latexProjectId },
         }),
       );
       expect(noLogResult).toContain("outcome: success");
@@ -871,7 +871,7 @@ describe("MCP tools, resources, and prompt flows", () => {
       const withLogResult = callText(
         await client.callTool({
           name: "get_compile_result",
-          arguments: { projectId: latexProjectId, log: { grep: "pdfTeX" } },
+          arguments: { project_id: latexProjectId, log: { grep: "pdfTeX" } },
         }),
       );
       expect(withLogResult).toContain("1: This is pdfTeX");
@@ -904,7 +904,7 @@ describe("MCP tools, resources, and prompt flows", () => {
 
       const compileErr = await client.callTool({
         name: "compile",
-        arguments: { projectId: latexProjectId },
+        arguments: { project_id: latexProjectId },
       });
       expect(isToolError(compileErr)).toBe(false);
       const errText = callText(compileErr);
@@ -914,7 +914,7 @@ describe("MCP tools, resources, and prompt flows", () => {
 
       const prompt = await client.getPrompt({
         name: "fix-compile-errors",
-        arguments: { projectId: latexProjectId },
+        arguments: { project_id: latexProjectId },
       });
       const promptContent = prompt.messages[0]?.content;
       const promptText = promptContent && promptContent.type === "text" ? promptContent.text : "";
@@ -942,6 +942,7 @@ describe("MCP tools, resources, and prompt flows", () => {
     try {
       const first = await client.callTool({ name: "create_project", arguments: { name: "One" } });
       expect(isToolError(first)).toBe(false);
+      expect(callText(first)).toContain("main:main.tex");
       const second = await client.callTool({ name: "create_project", arguments: { name: "Two" } });
       expect(isToolError(second)).toBe(true);
       expect(callText(second)).toMatch(/at most 1 projects/);

@@ -14,12 +14,12 @@ import { defineTool, type McpDeps, type McpTool } from "./mcp.tool.ts";
 const MAX_LISTED_RESOURCE_PROJECTS = 50;
 
 const SERVER_INSTRUCTIONS = [
-  "Backslash hosts collaborative LaTeX and Markdown projects.",
+  "Backslash hosts collaborative LaTeX (default main: main.tex) and Markdown (default main: README.md) projects.",
   "Use relative file paths with no leading slash.",
-  "Read files before editing; prefer edit_file over write_file.",
-  "Edits sync live to connected project members.",
-  "Use compile to verify LaTeX projects (Markdown projects do not compile).",
+  "Read files before editing; prefer edit_file over write_file (edits sync live to collaborators).",
+  "Use compile to verify LaTeX projects (Markdown projects render in the browser and do not compile).",
   "Pass log to get_compile_result only when compile errors need more detail.",
+  "Also available: backslash:// file and compile-log resources, plus the fix-compile-errors prompt.",
 ].join(" ");
 
 const ALL_TOOLS: McpTool[] = [...projectTools, ...fileTools, ...compileTools];
@@ -209,9 +209,9 @@ function registerFixCompileErrorsPrompt(
     {
       title: "Fix LaTeX compile errors",
       description: "Inspect latest compile errors with source context and guide minimal fixes.",
-      argsSchema: { projectId: ProjectId },
+      argsSchema: { project_id: ProjectId },
     },
-    async ({ projectId }) => {
+    async ({ project_id: projectId }) => {
       await assertMcpRateLimit(deps, principal.user.id);
       const validId = await assertProjectViewer(principal, deps, projectId);
       const type = await getProjectType(deps.db, validId);

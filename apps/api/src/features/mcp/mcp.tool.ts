@@ -65,7 +65,7 @@ export interface McpTool {
   register(server: McpServer, principal: McpPrincipal, deps: McpDeps): void;
 }
 
-const ProjectIdInput = z.object({ projectId: ProjectId });
+const ProjectIdInput = z.object({ project_id: ProjectId });
 
 export function textResult(text: string): ToolResponse {
   return { text };
@@ -135,10 +135,12 @@ export function defineTool<S extends z.ZodRawShape>(spec: McpToolSpec<S>): McpTo
             const parsed = ProjectIdInput.safeParse(args);
             if (!parsed.success) {
               return toCallToolResult(
-                errorResult("Invalid projectId. Call list_projects to see accessible project IDs."),
+                errorResult(
+                  "Invalid project_id. Call list_projects to see accessible project IDs.",
+                ),
               );
             }
-            const { projectId } = parsed.data;
+            const { project_id: projectId } = parsed.data;
             if (principal.projectIds !== null && !principal.projectIds.has(projectId)) {
               return toCallToolResult(
                 errorResult(

@@ -22,6 +22,9 @@ const PROGRESS_HEARTBEAT_MS = 2_000;
 const DEFAULT_LOG_TAIL = 80;
 const LOG_MAX_BYTES = 32 * 1024;
 
+const MARKDOWN_COMPILE_MSG =
+  "Markdown projects render in the browser and do not compile on the server.";
+
 function projectUrl(publicUrl: string, projectId: string): string {
   return `${publicUrl.replace(/\/+$/, "")}/projects/${projectId}`;
 }
@@ -64,7 +67,7 @@ async function formatBuildSummary(
     const file = await stat(blobPath(deps.blobDir, build.pdfHash)).catch(() => null);
     const sizePart = file?.isFile() ? ` size:${file.size}B` : "";
     lines.push(
-      `pdf: hash:${build.pdfHash}${sizePart} url:${projectUrl(deps.publicUrl, projectId)}`,
+      `pdf: hash:${build.pdfHash}${sizePart} | open:${projectUrl(deps.publicUrl, projectId)}`,
     );
   }
   if (build.errors.length > 0) {
@@ -143,16 +146,20 @@ export const compileTools: McpTool[] = [
     rateLimit: "compile",
     annotations: { destructiveHint: false, idempotentHint: true },
     inputSchema: {
-      projectId: ProjectId,
-      timeout_seconds: z.number().int().min(5).max(90).optional(),
+      project_id: ProjectId,
+      timeout_seconds: z
+        .number()
+        .int()
+        .min(5)
+        .max(90)
+        .describe("Max wait (default 60s)")
+        .optional(),
     },
-    async handler({ projectId, timeout_seconds }, { principal, deps, extra }) {
+    async handler({ project_id: projectId, timeout_seconds }, { principal, deps, extra }) {
       const type = await getProjectType(deps.db, projectId);
       if (!type) return errorResult("Project not found.");
       if (type === "markdown") {
-        return errorResult(
-          "Markdown projects do not compile on the server; they render in the browser.",
-        );
+        return errorResult(MARKDOWN_COMPILE_MSG);
       }
 
       const seq = await deps.scheduler.request(projectId, {
@@ -231,22 +238,29 @@ export const compileTools: McpTool[] = [
     minRole: "viewer",
     annotations: { readOnlyHint: true },
     inputSchema: {
-      projectId: ProjectId,
-      seq: z.number().int().positive().optional(),
+      project_id: ProjectId,
+      seq: z.number().int().positive().describe("Expected compile sequence number").optional(),
       log: z
         .object({
-          tail: z.number().int().min(1).max(500).optional(),
-          grep: z.string().min(1).max(200).optional(),
-          offset: z.number().int().min(1).optional(),
-          limit: z.number().int().min(1).max(500).optional(),
+          tail: z
+            .number()
+            .int()
+            .min(1)
+            .max(500)
+            .describe("Last N log lines (default 80)")
+            .optional(),
+          grep: z.string().min(1).max(200).describe("Case-insensitive substring filter").optional(),
+          offset: z.number().int().min(1).describe("1-based start line").optional(),
+          limit: z.number().int().min(1).max(500).describe("Max lines (default 80)").optional(),
         })
+        .describe("Include filtered slice of the LaTeX compile log")
         .optional(),
     },
-    async handler({ projectId, seq, log }, { deps }) {
+    async handler({ project_id: projectId, seq, log }, { deps }) {
       const type = await getProjectType(deps.db, projectId);
       if (!type) return errorResult("Project not found.");
       if (type === "markdown") {
-        return errorResult("Markdown projects do not compile.");
+        return errorResult(MARKDOWN_COMPILE_MSG);
       }
 
       const snapshot = await loadProjectSnapshot(deps.snapshots, projectId, type);

@@ -1,5 +1,7 @@
 import { ProjectId, ProjectName, ProjectType } from "@backslash/shared";
+import { DEFAULT_MAIN_FILE } from "@backslash/shared/doc";
 import { stat } from "node:fs/promises";
+import * as z from "zod";
 import { blobPath } from "../blobs/blob.store.ts";
 import { loadProjectSnapshot } from "../files/files.service.ts";
 import { defineTool, errorResult, textResult, type McpTool } from "../mcp/mcp.tool.ts";
@@ -9,19 +11,33 @@ function projectUrl(publicUrl: string, projectId: string): string {
   return `${publicUrl.replace(/\/+$/, "")}/projects/${projectId}`;
 }
 
+const DEFAULT_LIST_LIMIT = 30;
+
 export const projectTools: McpTool[] = [
   defineTool({
     name: "list_projects",
-    description: "List projects accessible to this token.",
+    description: "List accessible projects, optionally filtered by name substring.",
     scope: "projects:read",
     annotations: { readOnlyHint: true },
-    inputSchema: {},
-    async handler(_args, { principal, deps }) {
-      const projects = await listUserProjects(deps.db, principal.user.id, principal.projectIds);
-      if (projects.length === 0) return textResult("No accessible projects.");
-      const lines = projects.map(
+    inputSchema: {
+      query: z.string().trim().max(100).describe("Case-insensitive name filter").optional(),
+      limit: z.number().int().min(1).max(100).describe("Max results (default 30)").optional(),
+    },
+    async handler({ query, limit }, { principal, deps }) {
+      const all = await listUserProjects(deps.db, principal.user.id, principal.projectIds);
+      const needle = query?.toLowerCase();
+      const filtered = needle ? all.filter((p) => p.name.toLowerCase().includes(needle)) : all;
+      if (filtered.length === 0) {
+        return textResult(needle ? `No projects match "${query}".` : "No accessible projects.");
+      }
+      const cap = limit ?? DEFAULT_LIST_LIMIT;
+      const shown = filtered.slice(0, cap);
+      const lines = shown.map(
         (p) => `${p.id} | ${p.type} | ${p.role} | ${p.name} | updated:${p.updatedAt}`,
       );
+      if (filtered.length > shown.length) {
+        lines.push(`... showing ${shown.length} of ${filtered.length}; pass query or limit`);
+      }
       return textResult(lines.join("\n"));
     },
   }),
@@ -33,9 +49,9 @@ export const projectTools: McpTool[] = [
     minRole: "viewer",
     annotations: { readOnlyHint: true },
     inputSchema: {
-      projectId: ProjectId,
+      project_id: ProjectId,
     },
-    async handler({ projectId }, { principal, deps }) {
+    async handler({ project_id: projectId }, { principal, deps }) {
       const project = await getUserProject(deps.db, principal.user.id, projectId);
       if (!project) return errorResult("Project not found.");
       const snapshot = await loadProjectSnapshot(deps.snapshots, projectId, project.type);
@@ -78,7 +94,7 @@ export const projectTools: McpTool[] = [
             const file = await stat(blobPath(deps.blobDir, pdfHash)).catch(() => null);
             const sizePart = file?.isFile() ? ` size:${file.size}B` : "";
             lines.push(
-              `pdf: hash:${pdfHash}${sizePart} url:${projectUrl(deps.publicUrl, project.id)}`,
+              `pdf: hash:${pdfHash}${sizePart} | open:${projectUrl(deps.publicUrl, project.id)}`,
             );
           }
         }
@@ -90,14 +106,14 @@ export const projectTools: McpTool[] = [
 
   defineTool({
     name: "create_project",
-    description: "Create a new LaTeX or Markdown project.",
+    description: "Create a new LaTeX or Markdown project (defaults to latex).",
     scope: "projects:write",
     requireAllProjects: true,
     rateLimit: "createProject",
     annotations: { destructiveHint: false, idempotentHint: false },
     inputSchema: {
       name: ProjectName,
-      type: ProjectType.optional(),
+      type: ProjectType.describe("Project type (default: latex)").optional(),
     },
     async handler({ name, type }, { principal, deps }) {
       const resolvedType = type ?? "latex";
@@ -105,8 +121,9 @@ export const projectTools: McpTool[] = [
         name,
         type: resolvedType,
       });
+      const mainFile = DEFAULT_MAIN_FILE[resolvedType];
       return textResult(
-        `ok | id:${created.id} | type:${resolvedType} | name:${name} | url:${projectUrl(deps.publicUrl, created.id)}`,
+        `ok | id:${created.id} | type:${resolvedType} | main:${mainFile} | name:${name} | open:${projectUrl(deps.publicUrl, created.id)}`,
       );
     },
   }),

@@ -66,10 +66,10 @@ export const fileTools: McpTool[] = [
     minRole: "viewer",
     annotations: { readOnlyHint: true },
     inputSchema: {
-      projectId: ProjectId,
+      project_id: ProjectId,
       prefix: z.string().max(200).optional(),
     },
-    async handler({ projectId, prefix }, { deps }) {
+    async handler({ project_id: projectId, prefix }, { deps }) {
       const type = await getProjectType(deps.db, projectId);
       if (!type) return errorResult("Project not found.");
       const snapshot = await loadProjectSnapshot(deps.snapshots, projectId, type);
@@ -109,12 +109,12 @@ export const fileTools: McpTool[] = [
     minRole: "viewer",
     annotations: { readOnlyHint: true },
     inputSchema: {
-      projectId: ProjectId,
+      project_id: ProjectId,
       path: FilePath,
-      offset: z.number().int().min(1).optional(),
-      limit: z.number().int().min(1).max(2000).optional(),
+      offset: z.number().int().min(1).describe("1-based start line (default 1)").optional(),
+      limit: z.number().int().min(1).max(2000).describe("Max lines (default 250)").optional(),
     },
-    async handler({ projectId, path, offset, limit }, { deps }) {
+    async handler({ project_id: projectId, path, offset, limit }, { deps }) {
       const type = await getProjectType(deps.db, projectId);
       if (!type) return errorResult("Project not found.");
       const snapshot = await loadProjectSnapshot(deps.snapshots, projectId, type);
@@ -143,19 +143,25 @@ export const fileTools: McpTool[] = [
 
   defineTool({
     name: "search_project",
-    description: "Search across text files in a project with literal or regex queries.",
+    description: "Case-insensitive literal or regex search across project text files.",
     scope: "projects:read",
     minRole: "viewer",
     annotations: { readOnlyHint: true },
     inputSchema: {
-      projectId: ProjectId,
+      project_id: ProjectId,
       query: z.string().min(1).max(200),
-      regex: z.boolean().optional(),
-      glob: z.string().max(200).optional(),
-      context_lines: z.number().int().min(0).max(3).optional(),
-      limit: z.number().int().min(1).max(200).optional(),
+      regex: z.boolean().describe("Treat query as regex (default false)").optional(),
+      glob: z.string().max(200).describe("Optional file path glob filter").optional(),
+      context_lines: z
+        .number()
+        .int()
+        .min(0)
+        .max(3)
+        .describe("Lines before/after each match (default 0)")
+        .optional(),
+      limit: z.number().int().min(1).max(200).describe("Max matches (default 50)").optional(),
     },
-    async handler({ projectId, query, regex, glob, context_lines, limit }, { deps }) {
+    async handler({ project_id: projectId, query, regex, glob, context_lines, limit }, { deps }) {
       const type = await getProjectType(deps.db, projectId);
       if (!type) return errorResult("Project not found.");
       const snapshot = await loadProjectSnapshot(deps.snapshots, projectId, type);
@@ -223,10 +229,10 @@ export const fileTools: McpTool[] = [
     minRole: "viewer",
     annotations: { readOnlyHint: true },
     inputSchema: {
-      projectId: ProjectId,
+      project_id: ProjectId,
       path: FilePath.optional(),
     },
-    async handler({ projectId, path }, { deps }) {
+    async handler({ project_id: projectId, path }, { deps }) {
       const type = await getProjectType(deps.db, projectId);
       if (!type) return errorResult("Project not found.");
       const snapshot = await loadProjectSnapshot(deps.snapshots, projectId, type);
@@ -262,16 +268,17 @@ export const fileTools: McpTool[] = [
 
   defineTool({
     name: "edit_file",
-    description: "Apply targeted exact-string replacements to a text file atomically.",
+    description:
+      "Apply exact-string replacements atomically; each old_string must match once unless replace_all is true.",
     scope: "files:write",
     minRole: "editor",
     annotations: { destructiveHint: false, idempotentHint: false },
     inputSchema: {
-      projectId: ProjectId,
+      project_id: ProjectId,
       path: FilePath,
       edits: z.array(TextEdit).min(1).max(50),
     },
-    async handler({ projectId, path, edits }, { deps }) {
+    async handler({ project_id: projectId, path, edits }, { deps }) {
       const type = await getProjectType(deps.db, projectId);
       if (!type) return errorResult("Project not found.");
       const result = await deps.ops(projectId, {
@@ -287,17 +294,22 @@ export const fileTools: McpTool[] = [
   defineTool({
     name: "write_file",
     description:
-      "Create a new text file, or overwrite an existing one when expected_version matches.",
+      "Create a new text file (omit expected_version), or overwrite an existing one with the v: hash from read_file/list_files.",
     scope: "files:write",
     minRole: "editor",
     annotations: { destructiveHint: true, idempotentHint: true },
     inputSchema: {
-      projectId: ProjectId,
+      project_id: ProjectId,
       path: FilePath,
       content: z.string(),
-      expected_version: z.string().min(1).max(64).optional(),
+      expected_version: z
+        .string()
+        .min(1)
+        .max(64)
+        .describe("Required to overwrite an existing file (v: hash); omit to create")
+        .optional(),
     },
-    async handler({ projectId, path, content, expected_version }, { deps }) {
+    async handler({ project_id: projectId, path, content, expected_version }, { deps }) {
       const type = await getProjectType(deps.db, projectId);
       if (!type) return errorResult("Project not found.");
       const result = await deps.ops(projectId, {
@@ -322,11 +334,11 @@ export const fileTools: McpTool[] = [
     minRole: "editor",
     annotations: { destructiveHint: false, idempotentHint: false },
     inputSchema: {
-      projectId: ProjectId,
+      project_id: ProjectId,
       from: FilePath,
       to: FilePath,
     },
-    async handler({ projectId, from, to }, { deps }) {
+    async handler({ project_id: projectId, from, to }, { deps }) {
       const type = await getProjectType(deps.db, projectId);
       if (!type) return errorResult("Project not found.");
       await deps.ops(projectId, {
@@ -339,15 +351,15 @@ export const fileTools: McpTool[] = [
 
   defineTool({
     name: "delete_file",
-    description: "Delete a file from a project.",
+    description: "Delete a single file from a project (parent folders are preserved).",
     scope: "files:write",
     minRole: "editor",
     annotations: { destructiveHint: true, idempotentHint: false },
     inputSchema: {
-      projectId: ProjectId,
+      project_id: ProjectId,
       path: FilePath,
     },
-    async handler({ projectId, path }, { deps }) {
+    async handler({ project_id: projectId, path }, { deps }) {
       const type = await getProjectType(deps.db, projectId);
       if (!type) return errorResult("Project not found.");
       await deps.ops(projectId, {
@@ -365,10 +377,10 @@ export const fileTools: McpTool[] = [
     minRole: "editor",
     annotations: { destructiveHint: false, idempotentHint: true },
     inputSchema: {
-      projectId: ProjectId,
+      project_id: ProjectId,
       path: FilePath,
     },
-    async handler({ projectId, path }, { deps }) {
+    async handler({ project_id: projectId, path }, { deps }) {
       const type = await getProjectType(deps.db, projectId);
       if (!type) return errorResult("Project not found.");
       await deps.ops(projectId, {
