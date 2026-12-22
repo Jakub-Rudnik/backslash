@@ -6,12 +6,13 @@ import type { FastifyInstance } from "fastify";
 import { Readable } from "node:stream";
 import * as z from "zod";
 import { authorizeProject } from "../../lib/access.ts";
-import { consumeRateLimit } from "../../lib/rate-limit.ts";
+import { consumeRateLimit, rateLimit } from "../../lib/rate-limit.ts";
 import { MB } from "../../lib/usage.ts";
 import { registerBlob } from "../blobs/blob.service.ts";
 import { BlobTooLargeError, storeBlob } from "../blobs/blob.store.ts";
 import { authenticateMcp } from "./mcp.auth.ts";
-import { buildMcpServer } from "./mcp.registry.ts";
+import { ALL_TOOLS, buildMcpServer } from "./mcp.registry.ts";
+import { renderMcpSetupMarkdown } from "./mcp.setup.ts";
 import type { McpDeps } from "./mcp.tool.ts";
 
 const MCP_BODY_LIMIT = 2 * 1024 * 1024;
@@ -40,9 +41,20 @@ function decodeFilePath(raw: string): string | null {
 }
 
 export async function mcpRoutes(app: FastifyInstance, deps: McpRoutesOptions) {
+  const setupMarkdown = renderMcpSetupMarkdown(deps.publicUrl, ALL_TOOLS);
+
   app.addContentTypeParser("application/octet-stream", (_req, payload, done) =>
     done(null, payload),
   );
+
+  app.get("/mcp/setup.md", async (req, reply) => {
+    if (!(await rateLimit(deps.rateLimits, req, reply, "api"))) return reply;
+    return reply
+      .code(200)
+      .header("cache-control", "public, max-age=300")
+      .type("text/markdown; charset=utf-8")
+      .send(setupMarkdown);
+  });
 
   app.post("/mcp", { bodyLimit: MCP_BODY_LIMIT }, async (req, reply) => {
     const principal = await authenticateMcp(deps.db, req.headers.authorization);

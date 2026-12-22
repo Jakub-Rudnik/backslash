@@ -43,7 +43,8 @@ import {
 } from "../src/features/compile/compile.service.ts";
 import { queuePdfBackend, type PdfInspectBackend } from "../src/features/compile/pdf.backend.ts";
 import { authenticateMcp, type McpPrincipal } from "../src/features/mcp/mcp.auth.ts";
-import { buildMcpServer } from "../src/features/mcp/mcp.registry.ts";
+import { ALL_TOOLS, buildMcpServer } from "../src/features/mcp/mcp.registry.ts";
+import { renderMcpSetupMarkdown } from "../src/features/mcp/mcp.setup.ts";
 import type { McpDeps } from "../src/features/mcp/mcp.tool.ts";
 import { memoryRateLimits } from "../src/lib/rate-limit.ts";
 
@@ -1522,5 +1523,35 @@ describe("HTTP PUT /api/mcp/projects/:id/files/*", () => {
       expect(uploaded.hash).toBe(expectedHash);
       expect(uploaded.size).toBe(payload.length);
     }
+  });
+
+  test("GET /api/mcp/setup.md serves public agent setup instructions without leaking tokens", async () => {
+    const res = await app.inject({
+      method: "GET",
+      url: "/api/mcp/setup.md",
+      remoteAddress: "10.50.99.1",
+    });
+
+    expect(res.statusCode, res.body).toBe(200);
+    expect(res.headers["content-type"]).toContain("text/markdown");
+    expect(res.headers["cache-control"]).toContain("max-age=");
+    expect(res.body).toContain("# Backslash MCP Setup");
+    expect(res.body).toContain("http://localhost:5173/api/mcp");
+    expect(res.body).toContain(
+      "PUT http://localhost:5173/api/mcp/projects/<project_id>/files/<path>",
+    );
+    expect(res.body).toContain("claude mcp add");
+    expect(res.body).toContain("[mcp_servers.backslash]");
+    expect(res.body).toContain("~/.cursor/mcp.json");
+    expect(res.body).toContain(".vscode/mcp.json");
+    expect(res.body).not.toMatch(/bsl_[0-9a-f]{16,}/);
+
+    for (const tool of ALL_TOOLS) {
+      expect(res.body).toContain(`\`${tool.name}\``);
+    }
+
+    const normalized = renderMcpSetupMarkdown("https://latex.example.com///", ALL_TOOLS);
+    expect(normalized).toContain("https://latex.example.com/api/mcp");
+    expect(normalized).not.toContain("com//api");
   });
 });

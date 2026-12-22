@@ -19,6 +19,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { api } from "@/lib/api";
 import { cn } from "@/lib/utils";
 
@@ -59,13 +60,53 @@ function formatDate(iso: string) {
   return dateFormat.format(new Date(iso));
 }
 
+type SnippetTab = "prompt" | "json" | "cli";
+
+function isSnippetTab(value: unknown): value is SnippetTab {
+  return value === "prompt" || value === "json" || value === "cli";
+}
+
+function mcpEndpointUrl() {
+  return `${window.location.origin}/api/mcp`;
+}
+
+function mcpSetupUrl() {
+  return `${window.location.origin}/api/mcp/setup.md`;
+}
+
+function mcpGuidePrompt() {
+  return `Read ${mcpSetupUrl()} and set up the Backslash MCP server for my environment. Ask me for my access token when ready.`;
+}
+
+function mcpAgentPrompt(created: CreatedAccessToken) {
+  const access =
+    created.projectIds === null
+      ? "all projects"
+      : `${created.projectIds.length} selected ${created.projectIds.length === 1 ? "project" : "projects"}`;
+
+  return [
+    `Set up the Backslash MCP server for my environment using the instructions at ${mcpSetupUrl()}.`,
+    "",
+    `- Endpoint: ${mcpEndpointUrl()} (Streamable HTTP)`,
+    `- Header: Authorization: Bearer ${created.token}`,
+    `- Scopes: ${created.scopes.join(", ")}`,
+    `- Project access: ${access}`,
+    "",
+    "Configure it for the MCP client you are running in without committing the token to git, then verify the connection by calling list_projects.",
+  ].join("\n");
+}
+
+function mcpCliCommand(token: string) {
+  return `claude mcp add --transport http backslash ${mcpEndpointUrl()} --header "Authorization: Bearer ${token}"`;
+}
+
 function mcpConfigSnippet(token: string) {
   return JSON.stringify(
     {
       mcpServers: {
         backslash: {
           type: "http",
-          url: `${window.location.origin}/api/mcp`,
+          url: mcpEndpointUrl(),
           headers: {
             Authorization: `Bearer ${token}`,
           },
@@ -105,7 +146,17 @@ function CreatedTokenCard({
   created: CreatedAccessToken;
   onDismiss: () => void;
 }) {
+  const [tab, setTab] = useState<SnippetTab>("prompt");
+  const prompt = mcpAgentPrompt(created);
   const snippet = mcpConfigSnippet(created.token);
+  const cli = mcpCliCommand(created.token);
+
+  const activeCopy =
+    tab === "prompt"
+      ? { text: prompt, label: "Copy prompt" }
+      : tab === "json"
+        ? { text: snippet, label: "Copy JSON" }
+        : { text: cli, label: "Copy command" };
 
   return (
     <div className="space-y-4 rounded-2xl border bg-muted/40 p-4">
@@ -128,15 +179,46 @@ function CreatedTokenCard({
         <CopyButton text={created.token} />
       </div>
 
-      <div className="space-y-1.5">
-        <div className="flex items-center justify-between gap-2">
-          <span className="text-xs font-medium text-muted-foreground">MCP configuration</span>
-          <CopyButton text={snippet} label="Copy snippet" />
+      <Tabs
+        value={tab}
+        onValueChange={(value) => {
+          if (isSnippetTab(value)) setTab(value);
+        }}
+        className="gap-2.5"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <TabsList className="h-8">
+            <TabsTrigger value="prompt" className="px-2.5 text-xs">
+              Agent prompt
+            </TabsTrigger>
+            <TabsTrigger value="json" className="px-2.5 text-xs">
+              JSON
+            </TabsTrigger>
+            <TabsTrigger value="cli" className="px-2.5 text-xs">
+              Claude Code
+            </TabsTrigger>
+          </TabsList>
+          <CopyButton text={activeCopy.text} label={activeCopy.label} />
         </div>
-        <pre className="overflow-x-auto rounded-xl border bg-background p-3 font-mono text-xs leading-relaxed">
-          <code>{snippet}</code>
-        </pre>
-      </div>
+
+        <TabsContent value="prompt">
+          <pre className="rounded-xl border bg-background p-3 font-mono text-xs leading-relaxed break-words whitespace-pre-wrap">
+            <code>{prompt}</code>
+          </pre>
+        </TabsContent>
+
+        <TabsContent value="json">
+          <pre className="overflow-x-auto rounded-xl border bg-background p-3 font-mono text-xs leading-relaxed">
+            <code>{snippet}</code>
+          </pre>
+        </TabsContent>
+
+        <TabsContent value="cli">
+          <pre className="overflow-x-auto rounded-xl border bg-background p-3 font-mono text-xs leading-relaxed">
+            <code>{cli}</code>
+          </pre>
+        </TabsContent>
+      </Tabs>
     </div>
   );
 }
@@ -309,6 +391,28 @@ export function TokensSection() {
             Access tokens let AI agents connect to backslash over MCP at{" "}
             <code className="font-mono text-xs">/api/mcp</code>.
           </p>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border bg-muted/40 px-4 py-3">
+          <div className="min-w-0 space-y-0.5">
+            <div className="text-sm font-medium">Agent setup guide</div>
+            <p className="text-xs text-muted-foreground">
+              Point an AI agent at{" "}
+              <a
+                href="/api/mcp/setup.md"
+                target="_blank"
+                rel="noreferrer"
+                className="font-mono underline underline-offset-4 hover:text-foreground"
+              >
+                /api/mcp/setup.md
+              </a>{" "}
+              so it can configure MCP itself.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <CopyButton text={mcpSetupUrl()} label="Copy URL" />
+            <CopyButton text={mcpGuidePrompt()} label="Copy prompt" />
+          </div>
         </div>
 
         {created && <CreatedTokenCard created={created} onDismiss={() => setCreated(null)} />}

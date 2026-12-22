@@ -24,7 +24,7 @@ const SERVER_INSTRUCTIONS = [
   "Also available: backslash:// file and compile-log resources, plus the fix-compile-errors prompt.",
 ].join(" ");
 
-const ALL_TOOLS: McpTool[] = [...projectTools, ...fileTools, ...compileTools];
+export const ALL_TOOLS: McpTool[] = [...projectTools, ...fileTools, ...compileTools];
 
 function variableString(value: string | string[] | undefined): string {
   if (typeof value === "string") return value;
