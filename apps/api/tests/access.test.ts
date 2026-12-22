@@ -19,9 +19,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, test, vi } from "vite-plus/test";
 import * as Y from "yjs";
+import { applyOps } from "@backslash/shared/doc-ops";
 import { buildApp } from "../src/app.ts";
 import { memoryRateLimits, RATE_LIMITS } from "../src/lib/rate-limit.ts";
 import type { CompileBackend } from "../src/features/compile/compile.backend.ts";
+import { memoryCompileLogs } from "../src/features/compile/compile.logs.ts";
+import type { PdfInspectBackend } from "../src/features/compile/pdf.backend.ts";
 
 const DB_URL =
   process.env.TEST_DATABASE_URL ?? "postgres://backslash:backslash@127.0.0.1:5432/backslash_test";
@@ -42,6 +45,11 @@ const compile: CompileBackend = {
     return { jobId, status: "success", log: "", errors: [] };
   },
   outputPath: () => join(import.meta.dirname, "access.test.ts"),
+};
+
+const pdf: PdfInspectBackend = {
+  inspect: async () => ({ kind: "error", message: "unused" }),
+  cachePath: () => "",
 };
 
 type User = { cookie: string; id: string };
@@ -145,12 +153,20 @@ beforeAll(async () => {
     quotas: { projectsPerUser: 10, storagePerUser: 64 * 1024 },
     events: { accessChanged: async (id) => void revoked.push(id) },
     compile,
+    compileLogs: memoryCompileLogs(),
+    pdf,
     snapshots: async (id) => {
       const doc = docs.get(id);
       return doc ? Y.encodeStateAsUpdate(doc) : null;
     },
+    ops: async (id, request) => {
+      const doc = docs.get(id);
+      if (!doc) throw new Error("Project not found");
+      return applyOps(doc, request.type, request.ops);
+    },
     publishBuild: async (projectId, build) => void builds.push({ projectId, build }),
     blobDir,
+    publicUrl: "http://localhost:5173",
     trustedOrigins: ["http://localhost:5173"],
     config: { github: false, passwordReset: true },
   });

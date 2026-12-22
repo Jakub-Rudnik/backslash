@@ -11,6 +11,11 @@ const DISK_LIMIT_BYTES = 512 * 1024 * 1024;
 const TMP_LIMIT_BYTES = 64 * 1024 * 1024;
 const MEMORY_LIMIT_BYTES = 2 * 1024 * 1024 * 1024;
 const MAX_PROCESSES = 64;
+const PDF_MEMORY_LIMIT_BYTES = 1024 * 1024 * 1024;
+const PDF_MAX_PROCESSES = 32;
+const PDF_TIMEOUT_MS = 15_000;
+const PDF_MAX_STDOUT_BYTES = 128 * 1024;
+const PDF_MAX_STDERR_BYTES = 32 * 1024;
 export const INPUT_TOO_LARGE = 90;
 export const OUTPUT_FAILED = 91;
 
@@ -26,7 +31,7 @@ const READ_ONLY_PATHS = [
 ];
 const ROOT_LINKS = ["/bin", "/sbin", "/lib", "/lib64", "/lib32"];
 
-function rootLinkArgs() {
+export function rootLinkArgs() {
   return ROOT_LINKS.flatMap((path) => {
     try {
       return lstatSync(path).isSymbolicLink()
@@ -38,7 +43,7 @@ function rootLinkArgs() {
   });
 }
 
-function bwrapArgs(inputDir: string, cacheDir: string, outputDir: string) {
+function baseBwrapArgs() {
   return [
     "--unshare-all",
     "--die-with-parent",
@@ -50,12 +55,6 @@ function bwrapArgs(inputDir: string, cacheDir: string, outputDir: string) {
     "--setenv",
     "HOME",
     "/tmp",
-    "--setenv",
-    "max_print_line",
-    "10000",
-    "--setenv",
-    "openout_any",
-    "p",
     ...READ_ONLY_PATHS.flatMap((path) => ["--ro-bind-try", path, path]),
     ...rootLinkArgs(),
     "--proc",
@@ -66,6 +65,18 @@ function bwrapArgs(inputDir: string, cacheDir: string, outputDir: string) {
     String(TMP_LIMIT_BYTES),
     "--tmpfs",
     "/tmp",
+  ];
+}
+
+function bwrapArgs(inputDir: string, cacheDir: string, outputDir: string) {
+  return [
+    ...baseBwrapArgs(),
+    "--setenv",
+    "max_print_line",
+    "10000",
+    "--setenv",
+    "openout_any",
+    "p",
     "--size",
     String(DISK_LIMIT_BYTES),
     "--tmpfs",
@@ -81,6 +92,20 @@ function bwrapArgs(inputDir: string, cacheDir: string, outputDir: string) {
     "/out",
     "--chdir",
     COMPILE_WORKDIR,
+  ];
+}
+
+function pdfBwrapArgs(pdfPath: string, outputDir: string) {
+  return [
+    ...baseBwrapArgs(),
+    "--ro-bind",
+    pdfPath,
+    "/in/input.pdf",
+    "--bind",
+    outputDir,
+    "/out",
+    "--chdir",
+    "/tmp",
   ];
 }
 
@@ -143,6 +168,90 @@ export function runLatexmk(
   });
 }
 
+export interface PdfSandboxRun {
+  code: number | null;
+  timedOut: boolean;
+  stdout: Buffer;
+  stderr: string;
+  stdoutTruncated: boolean;
+}
+
+export function runSandboxedPdf(
+  pdfPath: string,
+  outputDir: string,
+  script: string,
+  args: string[] = [],
+  timeoutMs = PDF_TIMEOUT_MS,
+): Promise<PdfSandboxRun> {
+  return new Promise((resolve, reject) => {
+    const child = spawn(
+      "bwrap",
+      [
+        ...pdfBwrapArgs(pdfPath, outputDir),
+        "prlimit",
+        `--nproc=${PDF_MAX_PROCESSES}`,
+        `--as=${PDF_MEMORY_LIMIT_BYTES}`,
+        "--",
+        "sh",
+        "-c",
+        script,
+        "sh",
+        ...args,
+      ],
+      { detached: true, stdio: ["ignore", "pipe", "pipe"] },
+    );
+
+    const stdoutChunks: Buffer[] = [];
+    let stdoutBytes = 0;
+    let stdoutTruncated = false;
+    child.stdout.on("data", (chunk: Buffer) => {
+      if (stdoutBytes >= PDF_MAX_STDOUT_BYTES) {
+        stdoutTruncated = true;
+        return;
+      }
+      const remaining = PDF_MAX_STDOUT_BYTES - stdoutBytes;
+      if (chunk.length > remaining) {
+        stdoutChunks.push(chunk.subarray(0, remaining));
+        stdoutBytes = PDF_MAX_STDOUT_BYTES;
+        stdoutTruncated = true;
+      } else {
+        stdoutChunks.push(chunk);
+        stdoutBytes += chunk.length;
+      }
+    });
+
+    let stderr = "";
+    child.stderr.on("data", (chunk: Buffer) => {
+      if (stderr.length < PDF_MAX_STDERR_BYTES) {
+        stderr += chunk.toString("utf8");
+      }
+    });
+
+    let timedOut = false;
+    const timer = setTimeout(() => {
+      timedOut = true;
+      try {
+        process.kill(-child.pid!, "SIGKILL");
+      } catch {}
+    }, timeoutMs);
+
+    child.on("error", (err) => {
+      clearTimeout(timer);
+      reject(err);
+    });
+    child.on("close", (code) => {
+      clearTimeout(timer);
+      resolve({
+        code,
+        timedOut,
+        stdout: Buffer.concat(stdoutChunks, stdoutBytes),
+        stderr,
+        stdoutTruncated,
+      });
+    });
+  });
+}
+
 export async function checkSandbox() {
   const dir = await mkdtemp(join(tmpdir(), "backslash-sandbox-"));
   try {
@@ -150,12 +259,12 @@ export async function checkSandbox() {
       ...bwrapArgs(dir, dir, dir),
       "sh",
       "-c",
-      "command -v latexmk",
+      "command -v latexmk && command -v pdftoppm && command -v pdftotext && command -v pdfinfo",
     ]);
   } catch (err) {
     const detail = err instanceof Error ? err.message : String(err);
     throw new Error(
-      `Compile sandbox unavailable (needs bubblewrap >= 0.10, latexmk and prlimit): ${detail}`,
+      `Compile sandbox unavailable (needs bubblewrap >= 0.10, latexmk, poppler-utils and prlimit): ${detail}`,
     );
   } finally {
     await rm(dir, { recursive: true, force: true });

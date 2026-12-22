@@ -1,4 +1,5 @@
 import {
+  CopyMinusIcon,
   Download04Icon,
   FileAddIcon,
   Folder01Icon,
@@ -33,7 +34,11 @@ export interface ViewContext {
   searchQuery: string;
   setSearchQuery: (query: string) => void;
   downloadZip: () => void;
-  fileTree: FileTreeHandle & { ref: Ref<FileTreeHandle> };
+  fileTree: FileTreeHandle & {
+    ref: Ref<FileTreeHandle>;
+    canCollapse: boolean;
+    onCanCollapseChange: (canCollapse: boolean | null) => void;
+  };
 }
 
 export interface ViewAction {
@@ -43,6 +48,7 @@ export interface ViewAction {
   hint?: string;
   editorsOnly?: boolean;
   disabled?: boolean;
+  takesFocus?: boolean;
   run: () => void;
 }
 
@@ -67,6 +73,7 @@ export const VIEWS: SidebarView[] = [
         hint: "New file (use / for folders)",
         icon: FileAddIcon,
         editorsOnly: true,
+        takesFocus: true,
         run: () => ctx.fileTree.startCreate("create"),
       },
       {
@@ -74,6 +81,7 @@ export const VIEWS: SidebarView[] = [
         title: "New folder",
         icon: FolderAddIcon,
         editorsOnly: true,
+        takesFocus: true,
         run: () => ctx.fileTree.startCreate("create-folder"),
       },
       {
@@ -83,6 +91,7 @@ export const VIEWS: SidebarView[] = [
         icon: Upload04Icon,
         editorsOnly: true,
         disabled: ctx.upload.busy,
+        takesFocus: true,
         run: () => ctx.fileTree.pickFiles(),
       },
       {
@@ -92,6 +101,13 @@ export const VIEWS: SidebarView[] = [
         icon: Download04Icon,
         disabled: ctx.project.files.length === 0,
         run: ctx.downloadZip,
+      },
+      {
+        id: "collapse-all",
+        title: "Collapse all folders",
+        icon: CopyMinusIcon,
+        disabled: !ctx.fileTree.canCollapse,
+        run: () => ctx.fileTree.collapseAll(),
       },
     ],
     render: (ctx) => (
@@ -104,6 +120,7 @@ export const VIEWS: SidebarView[] = [
         activeId={ctx.activeId}
         peers={ctx.peers}
         onOpen={ctx.openFile}
+        onCanCollapseChange={ctx.fileTree.onCanCollapseChange}
         className="min-h-0 flex-1"
       />
     ),

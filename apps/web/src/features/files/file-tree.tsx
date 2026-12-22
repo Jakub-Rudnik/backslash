@@ -20,6 +20,7 @@ import {
 import { HugeiconsIcon } from "@hugeicons/react";
 import { cn } from "cn";
 import {
+  useEffect,
   useImperativeHandle,
   useRef,
   useState,
@@ -70,6 +71,7 @@ type FileTreeProps = {
   activeId: string | null;
   peers: Peer[];
   onOpen: (id: string, keep?: boolean) => void;
+  onCanCollapseChange?: (canCollapse: boolean | null) => void;
   className?: string;
   ref?: Ref<FileTreeHandle>;
 };
@@ -78,6 +80,7 @@ export interface FileTreeHandle {
   startCreate: (kind: "create" | "create-folder") => void;
   pickFiles: () => void;
   reveal: (id: string) => void;
+  collapseAll: () => void;
 }
 
 export const FILE_TREE_DROP = "[data-file-tree-drop]";
@@ -257,6 +260,7 @@ export function FileTree({
   activeId,
   peers,
   onOpen,
+  onCanCollapseChange,
   className,
   ref,
 }: FileTreeProps) {
@@ -281,6 +285,7 @@ export function FileTree({
   const mainPath = project.files.find((f) => f.id === project.mainId)?.path ?? null;
   const activePath = project.files.find((f) => f.id === activeId)?.path ?? null;
   const folders = allFolders(tree);
+  const canCollapse = tree.some((n) => n.kind === "dir" && !collapsed.has(n.path));
   const current =
     picked &&
     picked.activeId === activeId &&
@@ -308,11 +313,13 @@ export function FileTree({
     fileInput.current?.click();
   }
 
-  useImperativeHandle(ref, () => ({
-    startCreate: (kind) => startCreate(kind, ""),
-    pickFiles: () => pickFiles(""),
-    reveal,
-  }));
+  useEffect(() => {
+    onCanCollapseChange?.(canCollapse);
+  }, [canCollapse, onCanCollapseChange]);
+
+  useEffect(() => {
+    return () => onCanCollapseChange?.(null);
+  }, [onCanCollapseChange]);
 
   function reveal(id: string) {
     const file = project.files.find((f) => f.id === id);
@@ -491,6 +498,13 @@ export function FileTree({
     expand(dir);
     setEditing({ kind, dir });
   }
+
+  useImperativeHandle(ref, () => ({
+    startCreate: (kind) => startCreate(kind, ""),
+    pickFiles: () => pickFiles(""),
+    reveal,
+    collapseAll: () => setCollapsed(new Set(folders)),
+  }));
 
   function attempt(validate: () => string | null, run: () => void): string | null {
     if (readOnly) return "Read-only";

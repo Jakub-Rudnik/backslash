@@ -1,6 +1,7 @@
 import type { AccountUsage } from "@backslash/shared";
 import {
   DashboardSpeed01Icon,
+  Key01Icon,
   LockPasswordIcon,
   SourceCodeIcon,
   UserIcon,
@@ -12,6 +13,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
+import { TokensSection } from "@/features/account/tokens-section";
 import { formField, useAccount } from "@/features/auth/account";
 import { authClient } from "@/features/auth/auth-client";
 import { formatSize } from "@/features/files/mime";
@@ -20,11 +22,12 @@ import { api } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { identityFor, initials } from "@/lib/user";
 
-type Section = "profile" | "security" | "editor" | "usage";
+type Section = "profile" | "security" | "tokens" | "editor" | "usage";
 
 const SECTIONS: { id: Section; label: string; icon: IconSvgElement }[] = [
   { id: "profile", label: "Profile", icon: UserIcon },
   { id: "security", label: "Security", icon: LockPasswordIcon },
+  { id: "tokens", label: "Access tokens", icon: Key01Icon },
   { id: "editor", label: "Editor", icon: SourceCodeIcon },
   { id: "usage", label: "Usage & limits", icon: DashboardSpeed01Icon },
 ];
@@ -35,6 +38,7 @@ const RATE_LIMIT_LABELS: Record<string, string> = {
   createProject: "New projects",
   createInvite: "New invite links",
   useInvite: "Opening invite links",
+  mcp: "MCP requests",
 };
 
 const PROVIDER_LABELS: Record<string, string> = {
@@ -409,8 +413,8 @@ export function AccountDialog({
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="gap-0 overflow-hidden p-0 sm:max-w-3xl">
-        <div className="grid max-h-[85vh] sm:h-[34rem] sm:grid-cols-[13rem_minmax(0,1fr)]">
-          <nav className="flex gap-1 overflow-x-auto border-b bg-muted/40 p-3 sm:flex-col sm:border-r sm:border-b-0 sm:p-4">
+        <div className="grid max-h-[85vh] grid-rows-[auto_minmax(0,1fr)] sm:h-[34rem] sm:grid-cols-[13rem_minmax(0,1fr)] sm:grid-rows-1">
+          <nav className="no-scrollbar flex gap-1 overflow-x-auto border-b bg-muted/40 py-3 pr-12 pl-3 sm:flex-col sm:overflow-x-hidden sm:overflow-y-auto sm:border-r sm:border-b-0 sm:p-4">
             <DialogTitle className="hidden px-3 pt-1 pb-3 sm:block">Settings</DialogTitle>
             {SECTIONS.map((s) => (
               <button
@@ -428,10 +432,11 @@ export function AccountDialog({
               </button>
             ))}
           </nav>
-          <div className="min-h-0 overflow-y-auto p-6 sm:p-8">
+          <div className="min-h-0 overflow-y-auto overscroll-contain p-6 sm:p-8 [&::-webkit-scrollbar-track]:my-4">
             <DialogDescription className="sr-only">Your account settings</DialogDescription>
             {section === "profile" && <ProfileSection />}
             {section === "security" && <SecuritySection />}
+            {section === "tokens" && <TokensSection />}
             {section === "editor" && <EditorSection />}
             {section === "usage" && <UsageSection />}
           </div>
