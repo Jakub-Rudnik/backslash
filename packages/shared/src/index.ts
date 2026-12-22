@@ -60,8 +60,6 @@ const CompileResult = z.object({
   errors: z.array(CompileError),
 });
 
-const ProjectId = z.string().regex(/^[A-Za-z0-9_-]{8,64}$/);
-
 const DOC_BUILD_FIELD = "build";
 const SharedBuild = z.object({
   seq: z.number().int().positive(),
@@ -108,7 +106,6 @@ export {
   MAX_FILES,
   MAX_PROJECT_SIZE,
   ProjectFile,
-  ProjectId,
   SharedBuild,
   TextFile,
   UploadedBlob,
