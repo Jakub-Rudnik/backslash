@@ -413,8 +413,8 @@ export function AccountDialog({
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="gap-0 overflow-hidden p-0 sm:max-w-3xl">
-        <div className="grid max-h-[85vh] sm:h-[34rem] sm:grid-cols-[13rem_minmax(0,1fr)]">
-          <nav className="flex gap-1 overflow-x-auto border-b bg-muted/40 py-3 pl-3 pr-12 sm:flex-col sm:border-r sm:border-b-0 sm:p-4">
+        <div className="grid max-h-[85vh] grid-rows-[auto_minmax(0,1fr)] sm:h-[34rem] sm:grid-cols-[13rem_minmax(0,1fr)] sm:grid-rows-1">
+          <nav className="no-scrollbar flex gap-1 overflow-x-auto border-b bg-muted/40 py-3 pr-12 pl-3 sm:flex-col sm:overflow-x-hidden sm:overflow-y-auto sm:border-r sm:border-b-0 sm:p-4">
             <DialogTitle className="hidden px-3 pt-1 pb-3 sm:block">Settings</DialogTitle>
             {SECTIONS.map((s) => (
               <button
@@ -432,7 +432,7 @@ export function AccountDialog({
               </button>
             ))}
           </nav>
-          <div className="min-h-0 overflow-y-auto p-6 sm:p-8">
+          <div className="min-h-0 overflow-y-auto overscroll-contain p-6 sm:p-8 [&::-webkit-scrollbar-track]:my-4">
             <DialogDescription className="sr-only">Your account settings</DialogDescription>
             {section === "profile" && <ProfileSection />}
             {section === "security" && <SecuritySection />}
