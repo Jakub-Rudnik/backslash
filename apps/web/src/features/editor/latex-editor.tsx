@@ -39,6 +39,8 @@ import {
   Pdf01Icon,
   RedoIcon,
   ScissorIcon,
+  SparklesIcon,
+  TextClearIcon,
   TextSelectionIcon,
   UndoIcon,
 } from "@hugeicons/core-free-icons";
@@ -63,6 +65,12 @@ import {
 } from "./insert-image-extension";
 import { insertLink, toggleBold, toggleItalic } from "./markdown-format";
 import { insertNewline } from "./newline";
+import { convertHtmlToTarget, pasteTargetType, shouldAutoFormatPaste } from "./paste-format";
+import {
+  applyFormattedPaste,
+  pasteFormatExtension,
+  readClipboardContent,
+} from "./paste-format-extension";
 import type { UploadTarget } from "@/features/files/upload";
 import type { TabPosition } from "./tabs";
 import type { HocuspocusProvider } from "@hocuspocus/provider";
@@ -356,6 +364,10 @@ export function LatexEditor({
               ? { ...imageUploadRef.current, getFilePath: () => fileListRef.current.current }
               : null,
           ),
+          pasteFormatExtension(() => ({
+            getFilePath: () => fileListRef.current.current,
+            onTexInserted: imageUploadRef.current?.onTexInserted,
+          })),
           readOnlyCompartment.current.of(EditorState.readOnly.of(readOnlyRef.current)),
           lineWrapCompartment.current.of(lineWrapExtension(lineWrapRef.current)),
           keymap.of([
@@ -510,19 +522,66 @@ export function LatexEditor({
     if (cut) view.dispatch(view.state.replaceSelection(""), { userEvent: "delete.cut" });
   }
 
-  async function paste(view: EditorView) {
-    let text;
+  async function paste(view: EditorView, mode: "smart" | "formatted" | "plain") {
+    const target = pasteTargetType(fileListRef.current.current);
+    const wantHtml = mode === "formatted" || (mode === "smart" && target !== null);
+    let content;
     try {
-      text = await navigator.clipboard.readText();
+      content = await readClipboardContent(wantHtml);
     } catch {
-      onError?.("Couldn't read the clipboard, paste with Ctrl+V");
+      onError?.(
+        mode === "plain"
+          ? "Couldn't read the clipboard, paste with Ctrl+Shift+V"
+          : mode === "formatted"
+            ? "Couldn't read the clipboard — allow clipboard access or paste with Ctrl+V"
+            : "Couldn't read the clipboard, paste with Ctrl+V",
+      );
       return;
     }
-    view.dispatch(view.state.replaceSelection(text), {
+
+    if (view.state.readOnly || !view.dom.isConnected) return;
+
+    if (mode === "formatted" && target && content.html) {
+      const converted = convertHtmlToTarget(content.html, target);
+      if (converted) {
+        applyFormattedPaste(view, {
+          converted,
+          plainText: content.plainText,
+          target,
+          showUndoToast: false,
+          onTexInserted: imageUploadRef.current?.onTexInserted,
+        });
+        return;
+      }
+    }
+
+    if (
+      mode === "smart" &&
+      target &&
+      content.html &&
+      shouldAutoFormatPaste(content.html, content.plainText, target)
+    ) {
+      const converted = convertHtmlToTarget(content.html, target);
+      if (converted && converted !== content.plainText) {
+        applyFormattedPaste(view, {
+          converted,
+          plainText: content.plainText,
+          target,
+          showUndoToast: true,
+          onTexInserted: imageUploadRef.current?.onTexInserted,
+        });
+        return;
+      }
+    }
+
+    if (!content.plainText) return;
+    view.dispatch(view.state.replaceSelection(content.plainText), {
       userEvent: "input.paste",
       scrollIntoView: true,
     });
   }
+
+  const canFormatPaste = pasteTargetType(path) !== null;
 
   return (
     <ContextMenu disabled={coarsePointer}>
@@ -532,7 +591,7 @@ export function LatexEditor({
         onContextMenu={(e) => openMenu(e.clientX, e.clientY)}
       />
       <ContextMenuContent
-        className="min-w-60"
+        className="min-w-72"
         finalFocus={() => viewRef.current?.contentDOM ?? true}
       >
         {!readOnly && (
@@ -573,11 +632,24 @@ export function LatexEditor({
           <DropdownMenuShortcut>Ctrl+C</DropdownMenuShortcut>
         </DropdownMenuItem>
         {!readOnly && (
-          <DropdownMenuItem onClick={() => run(paste)}>
-            <HugeiconsIcon icon={ClipboardIcon} />
-            Paste
-            <DropdownMenuShortcut>Ctrl+V</DropdownMenuShortcut>
-          </DropdownMenuItem>
+          <>
+            <DropdownMenuItem onClick={() => run((view) => paste(view, "smart"))}>
+              <HugeiconsIcon icon={ClipboardIcon} />
+              Paste
+              <DropdownMenuShortcut>Ctrl+V</DropdownMenuShortcut>
+            </DropdownMenuItem>
+            {canFormatPaste && (
+              <DropdownMenuItem onClick={() => run((view) => paste(view, "formatted"))}>
+                <HugeiconsIcon icon={SparklesIcon} />
+                Paste with formatting
+              </DropdownMenuItem>
+            )}
+            <DropdownMenuItem onClick={() => run((view) => paste(view, "plain"))}>
+              <HugeiconsIcon icon={TextClearIcon} />
+              Paste without formatting
+              <DropdownMenuShortcut>Ctrl+Shift+V</DropdownMenuShortcut>
+            </DropdownMenuItem>
+          </>
         )}
         <DropdownMenuItem onClick={() => run(selectAll)}>
           <HugeiconsIcon icon={TextSelectionIcon} />

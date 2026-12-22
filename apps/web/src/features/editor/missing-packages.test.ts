@@ -5,7 +5,7 @@ import {
   loadedPackages,
   missingPackages,
   planPackageInsert,
-  type ImageLatexPackage,
+  type LatexPackage,
 } from "./missing-packages";
 
 const FIGURE_SNIPPET = [
@@ -28,7 +28,7 @@ const SUBFIGURE_SNIPPET = [
 
 const INLINE_SNIPPET = String.raw`\includegraphics{img/plot.png}`;
 
-function applyInsert(packages: readonly ImageLatexPackage[], mainSource: string): string {
+function applyInsert(packages: readonly LatexPackage[], mainSource: string): string {
   const edit = planPackageInsert(packages, mainSource);
   if (!edit) return mainSource;
   return mainSource.slice(0, edit.at) + edit.text + mainSource.slice(edit.at);
@@ -132,6 +132,46 @@ Hello
 `;
     expect(missingPackages(SUBFIGURE_SNIPPET, source)).toEqual(["graphicx", "subcaption"]);
   });
+
+  test("detects hyperref for href/url and ulem for sout", () => {
+    expect(missingPackages(String.raw`\href{https://example.com}{Example}`, bareMain)).toEqual([
+      "hyperref",
+    ]);
+    expect(missingPackages(String.raw`\url{https://example.com}`, bareMain)).toEqual(["hyperref"]);
+    expect(
+      missingPackages(
+        String.raw`\href{https://example.com}{Example} and \url{https://example.com}`,
+        bareMain,
+      ),
+    ).toEqual(["hyperref"]);
+    expect(missingPackages(String.raw`\sout{removed}`, bareMain)).toEqual(["ulem"]);
+    expect(
+      missingPackages(String.raw`See \href{https://example.com}{link} and \sout{old}`, bareMain),
+    ).toEqual(["hyperref", "ulem"]);
+    expect(
+      missingPackages(String.raw`% \href{https://example.com}{x}\n\\sout{y}`, bareMain),
+    ).toEqual([]);
+
+    const withUrl = String.raw`\documentclass{article}
+\usepackage{url}
+\begin{document}
+\end{document}
+`;
+    expect(missingPackages(String.raw`\url{https://example.com}`, withUrl)).toEqual([]);
+    expect(missingPackages(String.raw`\href{https://example.com}{Example}`, withUrl)).toEqual([
+      "hyperref",
+    ]);
+
+    const withBoth = String.raw`\documentclass{article}
+\usepackage{hyperref}
+\usepackage[normalem]{ulem}
+\begin{document}
+\end{document}
+`;
+    expect(
+      missingPackages(String.raw`\href{https://example.com}{Example} \sout{removed}`, withBoth),
+    ).toEqual([]);
+  });
 });
 
 describe("planPackageInsert", () => {
@@ -226,6 +266,9 @@ describe("toast formatting", () => {
     );
     expect(formatMissingPackagesMessage(["graphicx", "subcaption"])).toBe(
       "This needs \\usepackage{graphicx} and \\usepackage{subcaption}",
+    );
+    expect(formatMissingPackagesMessage(["graphicx", "hyperref", "ulem"])).toBe(
+      "This needs \\usepackage{graphicx}, \\usepackage{hyperref} and \\usepackage{ulem}",
     );
     expect(formatAddToMainLabel("main.tex")).toBe("Add to main.tex");
     expect(formatAddToMainLabel("chapters/thesis.tex")).toBe("Add to thesis.tex");
