@@ -11,6 +11,13 @@
     "check": "vp check"
   },
   "dependencies": {
+    "@types/mdast": "catalog:",
+    "lib0": "catalog:",
+    "mdast-util-to-string": "catalog:",
+    "remark-gfm": "catalog:",
+    "remark-parse": "catalog:",
+    "unified": "catalog:",
+    "unist-util-visit": "catalog:",
     "yjs": "catalog:",
     "zod": "catalog:"
   },
