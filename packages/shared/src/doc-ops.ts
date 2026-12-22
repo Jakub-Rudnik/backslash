@@ -4,7 +4,9 @@ import * as Y from "yjs";
 import * as z from "zod";
 import { ProjectType } from "./api.ts";
 import {
+  BuiltInStyle,
   canBeMainFile,
+  createBlobFile,
   createFile,
   deleteFile as deleteDocFile,
   isInFolder,
@@ -12,10 +14,13 @@ import {
   listFolders,
   renameFile,
   renameFolder,
+  replaceFile,
+  setBuiltInStyle,
   setMainFile as setDocMainFile,
+  setStyleSheet,
 } from "./doc.ts";
-import { MAX_FILE_SIZE, MAX_PROJECT_SIZE } from "./index.ts";
-import { FilePath } from "./paths.ts";
+import { BlobHash, MAX_FILE_SIZE, MAX_PROJECT_SIZE } from "./index.ts";
+import { FilePath, isStyleSheetFile } from "./paths.ts";
 
 const TextEdit = z.object({
   old_string: z.string().min(1),
@@ -52,12 +57,31 @@ const SetMainFileOp = z.object({
   path: FilePath,
 });
 
+const PutBlobOp = z.object({
+  op: z.literal("putBlob"),
+  path: FilePath,
+  hash: BlobHash,
+  size: z.number().int().nonnegative(),
+});
+
+const SetStyleOp = z
+  .object({
+    op: z.literal("setStyle"),
+    style: BuiltInStyle.optional(),
+    styleSheet: FilePath.nullable().optional(),
+  })
+  .refine((v) => v.style !== undefined || v.styleSheet !== undefined, {
+    message: "Provide style or styleSheet",
+  });
+
 const DocOp = z.discriminatedUnion("op", [
   EditTextOp,
   WriteTextOp,
   MovePathOp,
   DeleteFileOp,
   SetMainFileOp,
+  PutBlobOp,
+  SetStyleOp,
 ]);
 
 const DocOpsRequest = z.object({
@@ -256,6 +280,43 @@ function applySetMainFile(doc: Y.Doc, type: ProjectType, op: z.infer<typeof SetM
   setDocMainFile(doc, file.id);
 }
 
+function applyPutBlob(doc: Y.Doc, op: z.infer<typeof PutBlobOp>): void {
+  const existing = listFiles(doc).find((f) => f.path === op.path);
+  if (existing) {
+    if (existing.kind === "text") {
+      throw new DocOpError(
+        "conflict",
+        `Cannot replace text file "${op.path}" with an uploaded file; delete it first`,
+      );
+    }
+    replaceFile(doc, existing.id, { hash: op.hash, size: op.size });
+    return;
+  }
+  wrapPathMutation(() => createBlobFile(doc, op.path, op.hash, op.size));
+}
+
+function applySetStyle(doc: Y.Doc, type: ProjectType, op: z.infer<typeof SetStyleOp>): void {
+  if (type !== "markdown") {
+    throw new DocOpError("invalid", "Reader styles apply only to Markdown projects");
+  }
+  if (op.styleSheet !== undefined && op.styleSheet !== null) {
+    if (!isStyleSheetFile(op.styleSheet)) {
+      throw new DocOpError("invalid", `Style sheet must be a .css file: ${op.styleSheet}`);
+    }
+    const file = listFiles(doc).find((f) => f.path === op.styleSheet);
+    if (!file) throw new DocOpError("not_found", `Style sheet not found: ${op.styleSheet}`);
+    if (file.kind !== "text") {
+      throw new DocOpError("not_text", `Style sheet must be a text file: ${op.styleSheet}`);
+    }
+    setStyleSheet(doc, file.id);
+  } else if (op.styleSheet === null) {
+    setStyleSheet(doc, null);
+  }
+  if (op.style !== undefined) {
+    setBuiltInStyle(doc, op.style);
+  }
+}
+
 function executeOps(doc: Y.Doc, type: ProjectType, ops: DocOp[]): Record<string, string> {
   const touchedIds = new Set<string>();
   for (const op of ops) {
@@ -274,6 +335,12 @@ function executeOps(doc: Y.Doc, type: ProjectType, ops: DocOp[]): Record<string,
         break;
       case "setMainFile":
         applySetMainFile(doc, type, op);
+        break;
+      case "putBlob":
+        applyPutBlob(doc, op);
+        break;
+      case "setStyle":
+        applySetStyle(doc, type, op);
         break;
     }
   }

@@ -7,7 +7,8 @@
     "./doc": "./src/doc.ts",
     "./doc-ops": "./src/doc-ops.ts",
     "./outline": "./src/outline.ts",
-    "./search": "./src/search.ts"
+    "./search": "./src/search.ts",
+    "./synctex": "./src/synctex.ts"
   },
   "scripts": {
     "test": "vp test",

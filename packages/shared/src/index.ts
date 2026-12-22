@@ -3,6 +3,7 @@ import type { ProjectType } from "./api.ts";
 import { FilePath, findPathConflict, isTexFile } from "./paths.ts";
 
 const COMPILE_QUEUE = "compile";
+const PDF_QUEUE = "pdf";
 const COMPILE_WORKDIR = "/work";
 const MAX_FILE_SIZE = 1_000_000;
 const MAX_PROJECT_SIZE = 5_000_000;
@@ -80,6 +81,50 @@ Hello, \LaTeX!
   markdown: "# Hello, Markdown!\n",
 };
 
+const PdfRenderRequest = z.object({
+  kind: z.literal("render"),
+  pdfHash: BlobHash,
+  page: z.number().int().min(1).max(2000),
+  dpi: z.number().int().min(72).max(200).default(120),
+});
+
+const PdfTextRequest = z.object({
+  kind: z.literal("text"),
+  pdfHash: BlobHash,
+  fromPage: z.number().int().min(1).max(2000),
+  toPage: z.number().int().min(1).max(2000),
+});
+
+const PdfInspectRequest = z.discriminatedUnion("kind", [PdfRenderRequest, PdfTextRequest]);
+
+const PdfRenderResult = z.object({
+  kind: z.literal("render"),
+  page: z.number().int().min(1),
+  totalPages: z.number().int().min(1),
+  cacheFile: z.string().min(1),
+  size: z.number().int().nonnegative(),
+});
+
+const PdfTextResult = z.object({
+  kind: z.literal("text"),
+  totalPages: z.number().int().min(1),
+  fromPage: z.number().int().min(1),
+  toPage: z.number().int().min(1),
+  text: z.string(),
+  truncated: z.boolean(),
+});
+
+const PdfErrorResult = z.object({
+  kind: z.literal("error"),
+  message: z.string(),
+});
+
+const PdfInspectResult = z.discriminatedUnion("kind", [
+  PdfRenderResult,
+  PdfTextResult,
+  PdfErrorResult,
+]);
+
 type TextFile = z.infer<typeof TextFile>;
 type BlobFile = z.infer<typeof BlobFile>;
 type ProjectFile = z.infer<typeof ProjectFile>;
@@ -89,6 +134,13 @@ type CompileError = z.infer<typeof CompileError>;
 type CompileResult = z.infer<typeof CompileResult>;
 type CompileJobData = CompileRequest & { projectId: string };
 type SharedBuild = z.infer<typeof SharedBuild>;
+type PdfRenderRequest = z.infer<typeof PdfRenderRequest>;
+type PdfTextRequest = z.infer<typeof PdfTextRequest>;
+type PdfInspectRequest = z.infer<typeof PdfInspectRequest>;
+type PdfRenderResult = z.infer<typeof PdfRenderResult>;
+type PdfTextResult = z.infer<typeof PdfTextResult>;
+type PdfErrorResult = z.infer<typeof PdfErrorResult>;
+type PdfInspectResult = z.infer<typeof PdfInspectResult>;
 
 export type { CompileJobData };
 export {
@@ -105,6 +157,14 @@ export {
   MAX_FILE_SIZE,
   MAX_FILES,
   MAX_PROJECT_SIZE,
+  PDF_QUEUE,
+  PdfErrorResult,
+  PdfInspectRequest,
+  PdfInspectResult,
+  PdfRenderRequest,
+  PdfRenderResult,
+  PdfTextRequest,
+  PdfTextResult,
   ProjectFile,
   SharedBuild,
   TextFile,
