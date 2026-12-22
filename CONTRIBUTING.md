@@ -4,6 +4,8 @@
 
 Every feature or fix goes on its own branch off `main` (`feat/<name>`, `fix/<name>`, `chore/<name>`) and is merged through a pull request.
 
+Pull requests that change the UI must include screenshots of the changed screens (light and dark themes, plus mobile width when relevant) in the PR description. Don't commit screenshot files to the PR branch; host them via GitHub attachments or an unlisted gist and embed them with Markdown image syntax (`![...](url)`).
+
 ## Commits
 
 - Messages follow [Conventional Commits](https://www.conventionalcommits.org): `type(scope): summary`, e.g. `feat(web): ...`, `fix(api): ...`. Types: `feat`, `fix`, `refactor`, `perf`, `test`, `docs`, `chore`, `ci`. Breaking changes get a `!` (`feat(api)!: ...`).

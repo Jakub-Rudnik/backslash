@@ -45,3 +45,4 @@ Run `vp run dev` and open each changed screen in a real browser (the one built i
 - Empty, loading and error states each render correctly.
 - Every changed flow works from start to finish.
 - The browser console shows no errors.
+- Screenshots of the changed UI (light and dark themes, plus mobile width when relevant) are attached to the pull request description (see [`CONTRIBUTING.md`](CONTRIBUTING.md)).
