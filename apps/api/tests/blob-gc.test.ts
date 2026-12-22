@@ -12,6 +12,7 @@ import * as Y from "yjs";
 import { buildApp } from "../src/app.ts";
 import { collectGarbage } from "../src/features/blobs/blob.gc.ts";
 import type { CompileBackend } from "../src/features/compile/compile.backend.ts";
+import { memoryCompileLogs } from "../src/features/compile/compile.logs.ts";
 import { saveBuild } from "../src/features/compile/compile.service.ts";
 import { memoryRateLimits } from "../src/lib/rate-limit.ts";
 
@@ -121,9 +122,14 @@ beforeAll(async () => {
     quotas: { projectsPerUser: 10, storagePerUser: 1024 * 1024 },
     events: { accessChanged: async () => {} },
     compile: unused,
+    compileLogs: memoryCompileLogs(),
     snapshots: async () => null,
+    ops: async () => {
+      throw new Error("unused");
+    },
     publishBuild: async () => {},
     blobDir,
+    publicUrl: "http://localhost:5173",
     trustedOrigins: [],
     config: { github: false, passwordReset: false },
   });
