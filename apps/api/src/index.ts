@@ -2,15 +2,16 @@ import { createDb, runMigrations } from "@backslash/db";
 import { createAuth } from "@backslash/db/auth";
 import { buildApp } from "./app.ts";
 import { env } from "./config.ts";
+import { collabBuilds, collabOps, collabSnapshots } from "./lib/collab.client.ts";
 import { valkeyEvents } from "./lib/events.ts";
 import { smtpMailer } from "./lib/mailer.ts";
-import { resetPasswordMail } from "./features/auth/auth.mails.ts";
 import { valkeyRateLimits } from "./lib/rate-limit.ts";
 import { valkey } from "./lib/valkey.ts";
-import { queueBackend } from "./features/compile/compile.backend.ts";
-import { compileQueue, compileQueueEvents } from "./features/compile/compile.queue.ts";
-import { collabBuilds, collabSnapshots } from "./features/compile/collab.client.ts";
+import { resetPasswordMail } from "./features/auth/auth.mails.ts";
 import { collectGarbage } from "./features/blobs/blob.gc.ts";
+import { queueBackend } from "./features/compile/compile.backend.ts";
+import { valkeyCompileLogs } from "./features/compile/compile.logs.ts";
+import { compileQueue, compileQueueEvents } from "./features/compile/compile.queue.ts";
 
 const { db, pool } = createDb(env.DATABASE_URL);
 await runMigrations(pool);
@@ -38,9 +39,12 @@ const app = buildApp({
   }),
   events: valkeyEvents(valkey),
   compile: queueBackend(compileQueue, compileQueueEvents, env.COMPILE_DIR),
+  compileLogs: valkeyCompileLogs(valkey),
   snapshots: collabSnapshots(env.COLLAB_INTERNAL_URL, env.INTERNAL_SECRET),
+  ops: collabOps(env.COLLAB_INTERNAL_URL, env.INTERNAL_SECRET),
   publishBuild: collabBuilds(env.COLLAB_INTERNAL_URL, env.INTERNAL_SECRET),
   blobDir: env.BLOB_DIR,
+  publicUrl: env.PUBLIC_URL,
   trustedOrigins: [env.PUBLIC_URL, ...env.WEB_ORIGIN],
   config: { github: github !== undefined, passwordReset: mailer !== null },
   rateLimits,
