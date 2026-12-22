@@ -2,14 +2,22 @@ import type { DocFile } from "@backslash/shared/doc";
 import { Cancel01Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { cn } from "cn";
-import { useEffect, useRef, useState, type DragEvent } from "react";
+import { useEffect, useRef, useState, type DragEvent, type KeyboardEvent } from "react";
+import { toast } from "sonner";
 import { ContextMenu, ContextMenuContent, ContextMenuTrigger } from "@/components/ui/context-menu";
 import {
   DropdownMenuItem,
   DropdownMenuSeparator,
   DropdownMenuShortcut,
 } from "@/components/ui/dropdown-menu";
-import { tabLabels, type Tab } from "@/features/editor/tabs";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import {
+  fileNameOf,
+  renameSelectionRange,
+  resolveTabRename,
+  tabLabels,
+  type Tab,
+} from "@/features/editor/tabs";
 import type { Peer } from "@/features/editor/use-collab";
 import { fileIcon } from "@/features/files/mime";
 
@@ -35,6 +43,7 @@ export interface TabActions {
   closeOthers: (id: string) => void;
   closeAll: () => void;
   reveal: (id: string) => void;
+  rename: (id: string, path: string) => string | null;
 }
 
 interface TabStripProps {
@@ -43,10 +52,101 @@ interface TabStripProps {
   files: DocFile[];
   peers: Peer[];
   errorCounts: ReadonlyMap<string, number>;
+  readOnly?: boolean;
+  renamingId: string | null;
+  onStartRename: (id: string) => void;
+  onEndRename: (restoreFocus: boolean) => void;
   actions: TabActions;
 }
 
 type DropTarget = { id: string; after: boolean };
+
+function TabNameInput({
+  path,
+  onCommit,
+  onDone,
+}: {
+  path: string;
+  onCommit: (nextPath: string) => string | null;
+  onDone: (restoreFocus: boolean) => void;
+}) {
+  const initial = fileNameOf(path);
+  const [value, setValue] = useState(initial);
+  const [error, setError] = useState<string | null>(null);
+  const finishedRef = useRef(false);
+
+  function finish(restoreFocus: boolean) {
+    if (finishedRef.current) return;
+    finishedRef.current = true;
+    onDone(restoreFocus);
+  }
+
+  function attemptCommit(): string | null {
+    const result = resolveTabRename(path, value);
+    if (result.kind === "unchanged") return null;
+    if (result.kind === "error") return result.message;
+    return onCommit(result.path);
+  }
+
+  function onKeyDown(e: KeyboardEvent<HTMLInputElement>) {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      e.stopPropagation();
+      const err = attemptCommit();
+      if (err) {
+        setError(err);
+        return;
+      }
+      finish(true);
+    } else if (e.key === "Escape") {
+      e.preventDefault();
+      e.stopPropagation();
+      finish(true);
+    }
+  }
+
+  function onBlur() {
+    if (finishedRef.current) return;
+    const err = attemptCommit();
+    if (err && err !== error) toast.error(err);
+    finish(false);
+  }
+
+  return (
+    <Tooltip open={error !== null}>
+      <TooltipTrigger
+        render={
+          <input
+            ref={(el) => {
+              if (!el || el.dataset.ready) return;
+              el.dataset.ready = "1";
+              el.focus();
+              const [start, end] = renameSelectionRange(initial);
+              el.setSelectionRange(start, end);
+            }}
+            value={value}
+            aria-label="Rename file"
+            aria-invalid={error !== null}
+            title={error ?? undefined}
+            spellCheck={false}
+            onChange={(e) => {
+              setValue(e.target.value);
+              setError(null);
+            }}
+            onKeyDown={onKeyDown}
+            onBlur={onBlur}
+            className="h-6 w-40 min-w-20 rounded-md border bg-background px-1.5 font-mono text-xs outline-none select-text focus-visible:ring-2 focus-visible:ring-ring/40 aria-invalid:border-destructive aria-invalid:focus-visible:ring-destructive/30"
+          />
+        }
+      />
+      {error && (
+        <TooltipContent side="bottom" align="start" role="alert">
+          {error}
+        </TooltipContent>
+      )}
+    </Tooltip>
+  );
+}
 
 function PeerDots({ peers }: { peers: Peer[] }) {
   if (peers.length === 0) return null;
@@ -68,8 +168,20 @@ function PeerDots({ peers }: { peers: Peer[] }) {
   );
 }
 
-export function TabStrip({ tabs, activeId, files, peers, errorCounts, actions }: TabStripProps) {
+export function TabStrip({
+  tabs,
+  activeId,
+  files,
+  peers,
+  errorCounts,
+  readOnly = false,
+  renamingId,
+  onStartRename,
+  onEndRename,
+  actions,
+}: TabStripProps) {
   const stripRef = useRef<HTMLDivElement>(null);
+  const skipMenuFocusRef = useRef(false);
   const [menuId, setMenuId] = useState<string | null>(null);
   const [drop, setDrop] = useState<DropTarget | null>(null);
   const open = tabs.flatMap((tab) => {
@@ -78,13 +190,15 @@ export function TabStrip({ tabs, activeId, files, peers, errorCounts, actions }:
   });
   const labels = tabLabels(open.map((o) => o.file.path));
   const menuTab = open.find((o) => o.tab.id === menuId)?.tab;
+  const activeRenamingId = readOnly ? null : renamingId;
+  const scrollTargetId = activeRenamingId ?? activeId;
 
   useEffect(() => {
-    if (!activeId) return;
+    if (!scrollTargetId) return;
     stripRef.current
-      ?.querySelector(`[data-tab="${CSS.escape(activeId)}"]`)
+      ?.querySelector(`[data-tab="${CSS.escape(scrollTargetId)}"]`)
       ?.scrollIntoView({ block: "nearest", inline: "nearest" });
-  }, [activeId]);
+  }, [scrollTargetId]);
 
   function tabAt(target: EventTarget | null) {
     const el = target instanceof Element ? target.closest<HTMLElement>("[data-tab]") : null;
@@ -114,6 +228,7 @@ export function TabStrip({ tabs, activeId, files, peers, errorCounts, actions }:
         if (!next) return setMenuId(null);
         const id = tabAt(details.event.target);
         if (!id) return details.cancel();
+        skipMenuFocusRef.current = false;
         setMenuId(id);
       }}
     >
@@ -121,6 +236,11 @@ export function TabStrip({ tabs, activeId, files, peers, errorCounts, actions }:
         ref={stripRef}
         role="tablist"
         aria-label="Open files"
+        onContextMenu={(e) => {
+          if (!(e.target instanceof HTMLInputElement)) return;
+          e.preventBaseUIHandler();
+          e.stopPropagation();
+        }}
         onWheel={(e) => {
           if (e.deltaX === 0) e.currentTarget.scrollLeft += e.deltaY;
         }}
@@ -128,6 +248,7 @@ export function TabStrip({ tabs, activeId, files, peers, errorCounts, actions }:
       >
         {open.map(({ tab, file }, i) => {
           const active = tab.id === activeId;
+          const renaming = tab.id === activeRenamingId;
           const errors = errorCounts.get(tab.id) ?? 0;
           const { name, folder } = labels[i];
           return (
@@ -135,9 +256,13 @@ export function TabStrip({ tabs, activeId, files, peers, errorCounts, actions }:
               key={tab.id}
               data-tab={tab.id}
               data-active={active || undefined}
-              draggable
+              draggable={!renaming}
               title={file.path}
               onDragStart={(e) => {
+                if (renaming) {
+                  e.preventDefault();
+                  return;
+                }
                 e.dataTransfer.effectAllowed = "move";
                 e.dataTransfer.setData(TAB_DRAG, tab.id);
               }}
@@ -177,56 +302,77 @@ export function TabStrip({ tabs, activeId, files, peers, errorCounts, actions }:
                   )}
                 />
               )}
-              <button
-                type="button"
-                role="tab"
-                aria-selected={active}
-                onClick={() => actions.activate(tab.id)}
-                onDoubleClick={() => actions.keep(tab.id)}
-                className="relative flex h-full min-w-0 cursor-pointer items-center gap-1.5 rounded-[inherit] pr-1 pl-3 outline-none focus-visible:ring-2 focus-visible:ring-ring/40 focus-visible:ring-inset"
-              >
-                <HugeiconsIcon icon={fileIcon(file)} className="size-4 shrink-0" />
-                <span
-                  className={cn(
-                    "truncate",
-                    tab.preview && "italic",
-                    errors > 0 && "text-destructive",
-                  )}
-                >
-                  {name}
-                </span>
-                {folder && (
-                  <span className="max-w-24 shrink-[2] truncate text-xs text-muted-foreground">
-                    {folder}
-                  </span>
-                )}
-                {errors > 0 && (
-                  <span
-                    className="shrink-0 text-xs font-medium text-destructive tabular-nums"
-                    aria-label={`${errors} compile ${errors === 1 ? "error" : "errors"}`}
+              {renaming ? (
+                <div className="relative flex h-full min-w-0 items-center gap-1.5 rounded-[inherit] pr-2 pl-3">
+                  <HugeiconsIcon icon={fileIcon(file)} className="size-4 shrink-0" />
+                  <TabNameInput
+                    key={tab.id}
+                    path={file.path}
+                    onCommit={(nextPath) => actions.rename(tab.id, nextPath)}
+                    onDone={onEndRename}
+                  />
+                </div>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={active}
+                    onClick={() => actions.activate(tab.id)}
+                    onDoubleClick={() => actions.keep(tab.id)}
+                    className="relative flex h-full min-w-0 cursor-pointer items-center gap-1.5 rounded-[inherit] pr-1 pl-3 outline-none focus-visible:ring-2 focus-visible:ring-ring/40 focus-visible:ring-inset"
                   >
-                    {errors}
-                  </span>
-                )}
-                <PeerDots peers={peers.filter((p) => p.fileId === tab.id)} />
-              </button>
-              <button
-                type="button"
-                aria-label={`Close ${name}`}
-                title="Close (Alt+W)"
-                onClick={() => actions.close(tab.id)}
-                className={cn(
-                  "relative mr-1.5 flex size-5 shrink-0 cursor-pointer items-center justify-center rounded-full text-muted-foreground opacity-0 group-hover/tab:opacity-100 hover:bg-foreground/10 hover:text-foreground focus-visible:opacity-100 pointer-coarse:opacity-100",
-                  active && "opacity-100",
-                )}
-              >
-                <HugeiconsIcon icon={Cancel01Icon} className="size-3.5" />
-              </button>
+                    <HugeiconsIcon icon={fileIcon(file)} className="size-4 shrink-0" />
+                    <span
+                      className={cn(
+                        "truncate",
+                        tab.preview && "italic",
+                        errors > 0 && "text-destructive",
+                      )}
+                    >
+                      {name}
+                    </span>
+                    {folder && (
+                      <span className="max-w-24 shrink-[2] truncate text-xs text-muted-foreground">
+                        {folder}
+                      </span>
+                    )}
+                    {errors > 0 && (
+                      <span
+                        className="shrink-0 text-xs font-medium text-destructive tabular-nums"
+                        aria-label={`${errors} compile ${errors === 1 ? "error" : "errors"}`}
+                      >
+                        {errors}
+                      </span>
+                    )}
+                    <PeerDots peers={peers.filter((p) => p.fileId === tab.id)} />
+                  </button>
+                  <button
+                    type="button"
+                    aria-label={`Close ${name}`}
+                    title="Close (Alt+W)"
+                    onClick={() => actions.close(tab.id)}
+                    className={cn(
+                      "relative mr-1.5 flex size-5 shrink-0 cursor-pointer items-center justify-center rounded-full text-muted-foreground opacity-0 group-hover/tab:opacity-100 hover:bg-foreground/10 hover:text-foreground focus-visible:opacity-100 pointer-coarse:opacity-100",
+                      active && "opacity-100",
+                    )}
+                  >
+                    <HugeiconsIcon icon={Cancel01Icon} className="size-3.5" />
+                  </button>
+                </>
+              )}
             </div>
           );
         })}
       </ContextMenuTrigger>
-      <ContextMenuContent className="w-56">
+      <ContextMenuContent
+        className="w-56"
+        finalFocus={() => {
+          if (!skipMenuFocusRef.current) return true;
+          skipMenuFocusRef.current = false;
+          return false;
+        }}
+      >
         {menuTab && (
           <>
             <DropdownMenuItem onClick={() => actions.close(menuTab.id)}>
@@ -244,6 +390,17 @@ export function TabStrip({ tabs, activeId, files, peers, errorCounts, actions }:
             {menuTab.preview && (
               <DropdownMenuItem onClick={() => actions.keep(menuTab.id)}>
                 Keep open
+              </DropdownMenuItem>
+            )}
+            {!readOnly && (
+              <DropdownMenuItem
+                onClick={() => {
+                  skipMenuFocusRef.current = true;
+                  onStartRename(menuTab.id);
+                }}
+              >
+                Rename
+                {menuTab.id === activeId && <DropdownMenuShortcut>F2</DropdownMenuShortcut>}
               </DropdownMenuItem>
             )}
             <DropdownMenuItem onClick={() => actions.reveal(menuTab.id)}>

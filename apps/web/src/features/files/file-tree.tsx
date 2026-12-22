@@ -20,6 +20,7 @@ import {
 import { HugeiconsIcon } from "@hugeicons/react";
 import { cn } from "cn";
 import {
+  useEffect,
   useImperativeHandle,
   useRef,
   useState,
@@ -70,6 +71,7 @@ type FileTreeProps = {
   activeId: string | null;
   peers: Peer[];
   onOpen: (id: string, keep?: boolean) => void;
+  onCanCollapseChange?: (canCollapse: boolean | null) => void;
   className?: string;
   ref?: Ref<FileTreeHandle>;
 };
@@ -78,6 +80,7 @@ export interface FileTreeHandle {
   startCreate: (kind: "create" | "create-folder") => void;
   pickFiles: () => void;
   reveal: (id: string) => void;
+  collapseAll: () => void;
 }
 
 export const FILE_TREE_DROP = "[data-file-tree-drop]";
@@ -257,6 +260,7 @@ export function FileTree({
   activeId,
   peers,
   onOpen,
+  onCanCollapseChange,
   className,
   ref,
 }: FileTreeProps) {
@@ -281,6 +285,7 @@ export function FileTree({
   const mainPath = project.files.find((f) => f.id === project.mainId)?.path ?? null;
   const activePath = project.files.find((f) => f.id === activeId)?.path ?? null;
   const folders = allFolders(tree);
+  const canCollapse = tree.some((n) => n.kind === "dir" && !collapsed.has(n.path));
   const current =
     picked &&
     picked.activeId === activeId &&
@@ -308,11 +313,13 @@ export function FileTree({
     fileInput.current?.click();
   }
 
-  useImperativeHandle(ref, () => ({
-    startCreate: (kind) => startCreate(kind, ""),
-    pickFiles: () => pickFiles(""),
-    reveal,
-  }));
+  useEffect(() => {
+    onCanCollapseChange?.(canCollapse);
+  }, [canCollapse, onCanCollapseChange]);
+
+  useEffect(() => {
+    return () => onCanCollapseChange?.(null);
+  }, [onCanCollapseChange]);
 
   function reveal(id: string) {
     const file = project.files.find((f) => f.id === id);
@@ -492,6 +499,13 @@ export function FileTree({
     setEditing({ kind, dir });
   }
 
+  useImperativeHandle(ref, () => ({
+    startCreate: (kind) => startCreate(kind, ""),
+    pickFiles: () => pickFiles(""),
+    reveal,
+    collapseAll: () => setCollapsed(new Set(folders)),
+  }));
+
   function attempt(validate: () => string | null, run: () => void): string | null {
     if (readOnly) return "Read-only";
     const error = validate();
@@ -507,12 +521,25 @@ export function FileTree({
 
   function onKeyDown(e: KeyboardEvent) {
     if (e.key === "Escape") return setSelected(new Set());
-    const isDelete = e.key === "Delete" || (e.key === "Backspace" && e.metaKey);
-    if (!isDelete || readOnly || editing || e.target instanceof HTMLInputElement) return;
+    if (readOnly || editing || e.target instanceof HTMLInputElement) return;
     const row = e.target instanceof Element ? e.target.closest<HTMLElement>("[data-entry]") : null;
     const focused = row?.dataset.entry;
     const items = selection.length > 0 ? selection : focused ? [entryAt(focused)] : [];
     if (items.length === 0) return;
+    if (e.key === "F2" && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey) {
+      if (items.length !== 1) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const [item] = items;
+      setEditing(
+        item.kind === "file"
+          ? { kind: "rename-file", id: item.id, path: item.path }
+          : { kind: "rename-folder", path: item.path },
+      );
+      return;
+    }
+    const isDelete = e.key === "Delete" || (e.key === "Backspace" && e.metaKey);
+    if (!isDelete) return;
     e.preventDefault();
     if (containsMain(items, mainPath)) {
       toast.error("Can't delete the main file, choose another main file first");
@@ -718,6 +745,7 @@ export function FileTree({
           >
             <HugeiconsIcon icon={PencilEdit01Icon} />
             Rename
+            <DropdownMenuShortcut>F2</DropdownMenuShortcut>
           </DropdownMenuItem>
           {renderMoveTo([target])}
           {!isImageFolder && (
@@ -751,6 +779,7 @@ export function FileTree({
         >
           <HugeiconsIcon icon={PencilEdit01Icon} />
           Rename
+          <DropdownMenuShortcut>F2</DropdownMenuShortcut>
         </DropdownMenuItem>
         {renderMoveTo([target])}
         {project.canBeMain(target.path) && !isMain && (

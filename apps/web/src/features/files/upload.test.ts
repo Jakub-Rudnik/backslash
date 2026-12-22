@@ -155,4 +155,23 @@ describe("uploadFiles", () => {
     expect(successSpy).toHaveBeenCalledWith("Uploaded img/one.png", { id: 1 });
     expect(successSpy).toHaveBeenCalledWith("Uploaded img/two.png", { id: 2 });
   });
+
+  test("stores uploaded source code and config files as editable text files", async () => {
+    const { doc, target } = makeProject();
+    const result = await uploadFiles("proj-1", target, [
+      { path: "src/app.ts", data: new Blob(["export const x = 1;\n"]) },
+      { path: "Makefile", data: new Blob(["all:\n\techo ok\n"]) },
+    ]);
+
+    expect(result.failed).toEqual([]);
+    expect(uploadBlob).not.toHaveBeenCalled();
+    expect(
+      listFiles(doc)
+        .map((f) => [f.path, f.kind])
+        .toSorted(([a], [b]) => a!.localeCompare(b!)),
+    ).toEqual([
+      ["Makefile", "text"],
+      ["src/app.ts", "text"],
+    ]);
+  });
 });

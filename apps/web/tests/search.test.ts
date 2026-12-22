@@ -1,5 +1,5 @@
+import { searchFiles } from "@backslash/shared/search";
 import { expect, test } from "vite-plus/test";
-import { searchFiles } from "@/features/search/search";
 
 test("finds every case-insensitive match, grouped by file in path order", () => {
   const files = [

@@ -1,6 +1,10 @@
 import { expect, test } from "vite-plus/test";
 import {
+  AccessTokenScope,
+  AccessTokenSummary,
   CompileRequest,
+  CreateAccessToken,
+  CreatedAccessToken,
   FilePath,
   isTextPath,
   ProjectId,
@@ -134,9 +138,95 @@ test("shortens long paths to valid ones", () => {
   expect(sanitizePath(`${"a".repeat(254)}/b.tex`)).toBe("b.tex");
 });
 
-test("text vs binary by extension", () => {
-  expect(isTextPath("main.tex")).toBe(true);
-  expect(isTextPath("refs.BIB")).toBe(true);
-  expect(isTextPath("fig.png")).toBe(false);
-  expect(isTextPath("Makefile")).toBe(false);
+test("text vs binary by path", () => {
+  for (const text of [
+    "main.tex",
+    "refs.BIB",
+    "notes.md",
+    "script.py",
+    "src/app.tsx",
+    "src/APP.TS",
+    "lib/math.cpp",
+    "include/math.hpp",
+    "cmd/main.go",
+    "src/lib.rs",
+    "config/settings.jsonc",
+    "deploy/compose.yml",
+    "Cargo.toml",
+    "scripts/run.zsh",
+    "query.sql",
+    "styles/theme.scss",
+    "changes.diff",
+    "Makefile",
+    "build/makefile",
+    "Dockerfile",
+    "docker/dockerfile",
+    "CMakeLists.txt",
+    "Gemfile",
+    "LICENSE",
+  ]) {
+    expect(isTextPath(text), text).toBe(true);
+  }
+  for (const binary of [
+    "fig.png",
+    "paper.pdf",
+    "archive.zip",
+    "font.woff2",
+    "diagram.svg",
+    "a.out",
+    "binary",
+  ]) {
+    expect(isTextPath(binary), binary).toBe(false);
+  }
+});
+
+test("access token schemas validate scopes, projectIds, and expiry", () => {
+  expect(AccessTokenScope.safeParse("files:write").success).toBe(true);
+  expect(AccessTokenScope.safeParse("admin").success).toBe(false);
+
+  expect(
+    CreateAccessToken.safeParse({
+      name: "  Claude Desktop  ",
+      scopes: ["projects:read", "files:write"],
+      projectIds: ["aB3_-xYz12"],
+      expiresInDays: 30,
+    }),
+  ).toMatchObject({
+    success: true,
+    data: { name: "Claude Desktop" },
+  });
+
+  expect(
+    CreateAccessToken.safeParse({
+      name: "All projects",
+      scopes: ["projects:read"],
+      projectIds: null,
+      expiresInDays: null,
+    }).success,
+  ).toBe(true);
+
+  expect(CreateAccessToken.safeParse({ name: "  ", scopes: ["projects:read"] }).success).toBe(
+    false,
+  );
+  expect(CreateAccessToken.safeParse({ name: "x", scopes: [] }).success).toBe(false);
+  expect(
+    CreateAccessToken.safeParse({ name: "x", scopes: ["compile"], projectIds: [] }).success,
+  ).toBe(false);
+  expect(
+    CreateAccessToken.safeParse({ name: "x", scopes: ["compile"], expiresInDays: 366 }).success,
+  ).toBe(false);
+
+  const summary = {
+    id: "tok_1",
+    name: "MCP",
+    prefix: "bs_abcd1234",
+    scopes: ["projects:read"],
+    projectIds: null,
+    expiresAt: null,
+    lastUsedAt: null,
+    createdAt: "2026-01-01T00:00:00.000Z",
+  };
+  expect(AccessTokenSummary.safeParse(summary).success).toBe(true);
+  expect(CreatedAccessToken.safeParse({ ...summary, token: "bs_secret" }).success).toBe(true);
+  expect(CreatedAccessToken.safeParse(summary).success).toBe(false);
 });
