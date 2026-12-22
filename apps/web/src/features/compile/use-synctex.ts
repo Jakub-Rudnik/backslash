@@ -1,6 +1,4 @@
 import type { SharedBuild } from "@backslash/shared";
-import { useRef } from "react";
-import type { PdfPoint } from "@/features/compile/pdf-viewer";
 import {
   parseSynctex,
   pdfSpotFor,
@@ -8,7 +6,9 @@ import {
   type PdfSpot,
   type SourceLocation,
   type Synctex,
-} from "@/features/compile/synctex";
+} from "@backslash/shared/synctex";
+import { useRef } from "react";
+import type { PdfPoint } from "@/features/compile/pdf-viewer";
 import { fetchSynctex } from "@/lib/api";
 
 type Loaded = { key: string; synctex: Promise<Synctex | null> };

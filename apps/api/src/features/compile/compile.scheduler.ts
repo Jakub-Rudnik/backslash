@@ -19,6 +19,7 @@ export type SchedulerDeps = {
   prepare: (projectId: string) => Promise<CompileRequest>;
   backend: CompileBackend;
   saveBuild: (projectId: string, jobId: string) => Promise<string>;
+  saveLog?: (projectId: string, seq: number, log: string) => Promise<void>;
   publish: (projectId: string, build: SharedBuild) => Promise<void>;
   record: (compile: CompileRecord) => Promise<void>;
   log: FastifyBaseLogger;
@@ -26,17 +27,40 @@ export type SchedulerDeps = {
 
 type Pending = { seq: Promise<number | null>; by: Requester };
 type ProjectQueue = { pending: Pending | null };
+type Waiter = {
+  seq: number;
+  resolve: (build: SharedBuild | null) => void;
+  timer: ReturnType<typeof setTimeout>;
+};
 
 export function compileScheduler({
   nextSeq,
   prepare,
   backend,
   saveBuild,
+  saveLog,
   publish,
   record,
   log,
 }: SchedulerDeps) {
   const queues = new Map<string, ProjectQueue>();
+  const latestBuilds = new Map<string, SharedBuild>();
+  const waiters = new Map<string, Set<Waiter>>();
+
+  function notifyWaiters(projectId: string, build: SharedBuild) {
+    const prev = latestBuilds.get(projectId);
+    if (!prev || build.seq >= prev.seq) latestBuilds.set(projectId, build);
+    const set = waiters.get(projectId);
+    if (!set) return;
+    for (const waiter of set) {
+      if (build.seq >= waiter.seq) {
+        clearTimeout(waiter.timer);
+        set.delete(waiter);
+        waiter.resolve(build);
+      }
+    }
+    if (set.size === 0) waiters.delete(projectId);
+  }
 
   async function compile(projectId: string, seq: number, by: Requester) {
     const at = Date.now();
@@ -51,8 +75,10 @@ export function compileScheduler({
 
     let build: SharedBuild;
     let outcome: CompileOutcome;
+    let compileLog: string | null = null;
     try {
       const result = await backend.run(projectId, await prepare(projectId));
+      compileLog = result.log;
       build = {
         seq,
         pdfHash: result.status === "success" ? await saveBuild(projectId, result.jobId) : null,
@@ -76,6 +102,13 @@ export function compileScheduler({
       }
     }
 
+    if (saveLog && compileLog !== null) {
+      try {
+        await saveLog(projectId, seq, compileLog);
+      } catch (err) {
+        log.error({ err, projectId }, "saving compile log failed");
+      }
+    }
     try {
       await publish(projectId, build);
     } catch (err) {
@@ -86,6 +119,7 @@ export function compileScheduler({
     } catch (err) {
       log.error({ err, projectId }, "recording compile failed");
     }
+    notifyWaiters(projectId, build);
   }
 
   async function drain(projectId: string, queue: ProjectQueue) {
@@ -116,5 +150,27 @@ export function compileScheduler({
       }
       return pending.seq;
     },
+
+    waitFor(projectId: string, seq: number, timeoutMs: number): Promise<SharedBuild | null> {
+      const latest = latestBuilds.get(projectId);
+      if (latest && latest.seq >= seq) return Promise.resolve(latest);
+      return new Promise((resolve) => {
+        const set = waiters.get(projectId) ?? new Set<Waiter>();
+        waiters.set(projectId, set);
+        const timer = setTimeout(() => {
+          set.delete(waiter);
+          if (set.size === 0) waiters.delete(projectId);
+          resolve(null);
+        }, timeoutMs);
+        const waiter: Waiter = { seq, resolve, timer };
+        set.add(waiter);
+      });
+    },
+
+    isRunning(projectId: string): boolean {
+      return queues.has(projectId);
+    },
   };
 }
+
+export type CompileScheduler = ReturnType<typeof compileScheduler>;

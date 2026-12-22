@@ -7,6 +7,31 @@ const GrantableRole = z.enum(["editor", "viewer"]);
 
 const ProjectName = z.string().trim().min(1).max(100);
 const ProjectType = z.enum(["latex", "markdown"]);
+const ProjectId = z.string().regex(/^[A-Za-z0-9_-]{8,64}$/);
+
+const AccessTokenScope = z.enum(["projects:read", "projects:write", "files:write", "compile"]);
+
+const CreateAccessToken = z.object({
+  name: z.string().trim().min(1).max(80),
+  scopes: z.array(AccessTokenScope).min(1).max(4),
+  projectIds: z.array(ProjectId).min(1).max(100).nullable().optional(),
+  expiresInDays: z.number().int().min(1).max(365).nullable().optional(),
+});
+
+const AccessTokenSummary = z.object({
+  id: z.string(),
+  name: z.string(),
+  prefix: z.string(),
+  scopes: z.array(AccessTokenScope),
+  projectIds: z.array(z.string()).nullable(),
+  expiresAt: z.string().nullable(),
+  lastUsedAt: z.string().nullable(),
+  createdAt: z.string(),
+});
+
+const CreatedAccessToken = AccessTokenSummary.extend({
+  token: z.string(),
+});
 
 const CreateProject = z.object({ name: ProjectName, type: ProjectType.default("latex") });
 const DuplicateProject = z.object({ name: ProjectName });
@@ -138,6 +163,11 @@ const AdminProjectPage = z.object({
   pageSize: z.number(),
 });
 
+type AccessTokenScope = z.infer<typeof AccessTokenScope>;
+type CreateAccessToken = z.infer<typeof CreateAccessToken>;
+type AccessTokenSummary = z.infer<typeof AccessTokenSummary>;
+type CreatedAccessToken = z.infer<typeof CreatedAccessToken>;
+type ProjectId = z.infer<typeof ProjectId>;
 type ProjectRole = z.infer<typeof ProjectRole>;
 type ProjectType = z.infer<typeof ProjectType>;
 type GrantableRole = z.infer<typeof GrantableRole>;
@@ -163,6 +193,8 @@ type AdminProjectPage = z.infer<typeof AdminProjectPage>;
 
 export {
   AcceptedInvite,
+  AccessTokenScope,
+  AccessTokenSummary,
   AccountUsage,
   AdminListQuery,
   AdminProject,
@@ -173,6 +205,8 @@ export {
   CompileDay,
   COLLAB_REVOKE_CHANNEL,
   CompileStarted,
+  CreateAccessToken,
+  CreatedAccessToken,
   CreatedInvite,
   CreatedProject,
   CreateInvite,
@@ -181,6 +215,7 @@ export {
   ErrorResponse,
   GrantableRole,
   InvitePreview,
+  ProjectId,
   ProjectInvite,
   ProjectMember,
   ProjectName,
