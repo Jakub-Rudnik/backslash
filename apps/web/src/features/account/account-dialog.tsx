@@ -412,27 +412,31 @@ export function AccountDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="gap-0 overflow-hidden p-0 sm:max-w-3xl">
-        <div className="grid max-h-[85vh] grid-rows-[auto_minmax(0,1fr)] sm:h-[34rem] sm:grid-cols-[13rem_minmax(0,1fr)] sm:grid-rows-1">
-          <nav className="no-scrollbar flex gap-1 overflow-x-auto border-b bg-muted/40 py-3 pr-12 pl-3 sm:flex-col sm:overflow-x-hidden sm:overflow-y-auto sm:border-r sm:border-b-0 sm:p-4">
-            <DialogTitle className="hidden px-3 pt-1 pb-3 sm:block">Settings</DialogTitle>
-            {SECTIONS.map((s) => (
-              <button
-                key={s.id}
-                type="button"
-                onClick={() => setSection(s.id)}
-                aria-current={section === s.id ? "page" : undefined}
-                className={cn(
-                  "flex shrink-0 cursor-pointer items-center gap-2 rounded-full px-3 py-2 text-left text-sm text-muted-foreground transition-colors outline-none hover:bg-muted hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/30",
-                  section === s.id && "bg-background font-medium text-foreground shadow-xs",
-                )}
-              >
-                <HugeiconsIcon icon={s.icon} className="size-4" />
-                {s.label}
-              </button>
-            ))}
-          </nav>
-          <div className="min-h-0 overflow-y-auto overscroll-contain p-6 sm:p-8 [&::-webkit-scrollbar-track]:my-4">
+      <DialogContent className="w-[calc(100%-1rem)] gap-0 overflow-hidden rounded-3xl p-0 sm:w-[calc(100%-2rem)] sm:max-w-5xl sm:rounded-4xl">
+        <div className="grid h-[min(90dvh,46rem)] grid-rows-[auto_minmax(0,1fr)] md:h-[min(85dvh,48rem)] md:grid-cols-[14rem_minmax(0,1fr)] md:grid-rows-1">
+          <div className="min-h-0 min-w-0 border-b bg-muted/40 pr-14 md:border-r md:border-b-0 md:pr-0">
+            <nav className="no-scrollbar flex gap-1 overflow-x-auto py-3 pr-2 pl-3 md:h-full md:flex-col md:overflow-x-hidden md:overflow-y-auto md:p-4">
+              <DialogTitle className="sr-only md:not-sr-only md:px-3 md:pt-1 md:pb-3">
+                Settings
+              </DialogTitle>
+              {SECTIONS.map((s) => (
+                <button
+                  key={s.id}
+                  type="button"
+                  onClick={() => setSection(s.id)}
+                  aria-current={section === s.id ? "page" : undefined}
+                  className={cn(
+                    "flex shrink-0 cursor-pointer items-center gap-2 rounded-full px-3 py-2 text-left text-sm text-muted-foreground transition-colors outline-none hover:bg-muted hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/30",
+                    section === s.id && "bg-background font-medium text-foreground shadow-xs",
+                  )}
+                >
+                  <HugeiconsIcon icon={s.icon} className="size-4" />
+                  {s.label}
+                </button>
+              ))}
+            </nav>
+          </div>
+          <div className="min-h-0 overflow-y-auto overscroll-contain p-5 sm:p-6 md:p-8 [&::-webkit-scrollbar-track]:my-4">
             <DialogDescription className="sr-only">Your account settings</DialogDescription>
             {section === "profile" && <ProfileSection />}
             {section === "security" && <SecuritySection />}
