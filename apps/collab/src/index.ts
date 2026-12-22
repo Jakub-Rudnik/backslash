@@ -145,8 +145,11 @@ const access = accessReconciler(db, server.hocuspocus);
 
 await server.listen();
 
-const internal = internalServer(server.hocuspocus, env.INTERNAL_SECRET, (id) =>
-  store.projectExists(id),
+const internal = internalServer(
+  server.hocuspocus,
+  env.INTERNAL_SECRET,
+  (id) => store.projectExists(id),
+  (id) => oversized.has(id),
 );
 internal.listen(env.INTERNAL_PORT, env.INTERNAL_HOST);
 
