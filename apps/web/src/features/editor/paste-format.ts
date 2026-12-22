@@ -433,7 +433,7 @@ function escapeLatexUrl(url: string): string {
 }
 
 function escapeMarkdownText(text: string): string {
-  return text.replace(/[\\*`[\]~]/g, (ch) => `\\${ch}`);
+  return text.replace(/[\\*`[\]~<_&]/g, (ch) => `\\${ch}`);
 }
 
 function wrapInline(content: string, wrap: (core: string) => string): string {
@@ -543,15 +543,49 @@ function cellAlign(cell: Element): ColumnAlign {
   return "left";
 }
 
+function parseSpan(cell: Element, attr: "rowSpan" | "colSpan"): number {
+  const raw = cell.properties[attr] ?? cell.properties[attr.toLowerCase()];
+  const parsed = typeof raw === "number" ? raw : Number(typeof raw === "string" ? raw : "");
+  return Number.isInteger(parsed) && parsed > 1 ? Math.min(parsed, 50) : 1;
+}
+
 function extractTableRows(tableNode: Element, target: PasteTargetType): TableRowData[] {
   const rows: TableRowData[] = [];
+  const occupied: boolean[][] = [];
+
+  function occupy(rowIdx: number, colIdx: number) {
+    let row = occupied[rowIdx];
+    if (!row) {
+      row = [];
+      occupied[rowIdx] = row;
+    }
+    row[colIdx] = true;
+  }
+
+  function isOccupied(rowIdx: number, colIdx: number): boolean {
+    return occupied[rowIdx]?.[colIdx] === true;
+  }
 
   function collectRow(trNode: Element, inThead: boolean) {
+    const rowIdx = rows.length;
     const cells: TableCellData[] = [];
+    let colIdx = 0;
+    let sawCell = false;
+
     for (const child of trNode.children) {
       if (child.type !== "element") continue;
       if (child.tagName !== "td" && child.tagName !== "th") continue;
+      sawCell = true;
+
+      while (isOccupied(rowIdx, colIdx)) {
+        cells.push({ text: "", isHeader: inThead, align: "left" });
+        colIdx++;
+      }
+
       const isHeader = child.tagName === "th";
+      const align = cellAlign(child);
+      const rowSpan = parseSpan(child, "rowSpan");
+      const colSpan = parseSpan(child, "colSpan");
       const cellState: InlineState =
         target === "tex" && isHeader ? { ...EMPTY_INLINE, bold: true } : EMPTY_INLINE;
       const inner = restoreSpaces(
@@ -561,9 +595,25 @@ function extractTableRows(tableNode: Element, target: PasteTargetType): TableRow
           .trim(),
       );
       const text = target === "md" ? inner.replace(/\|/g, "\\|") : inner;
-      cells.push({ text, isHeader, align: cellAlign(child) });
+
+      for (let r = 0; r < rowSpan; r++) {
+        for (let c = 0; c < colSpan; c++) {
+          occupy(rowIdx + r, colIdx + c);
+        }
+      }
+
+      cells.push({ text, isHeader, align });
+      for (let c = 1; c < colSpan; c++) {
+        cells.push({ text: "", isHeader, align });
+      }
+      colIdx += colSpan;
     }
-    if (cells.length === 0) return;
+
+    if (!sawCell) return;
+    while (isOccupied(rowIdx, colIdx)) {
+      cells.push({ text: "", isHeader: inThead, align: "left" });
+      colIdx++;
+    }
     rows.push({
       cells,
       isHeader: inThead || cells.every((cell) => cell.isHeader),
@@ -654,6 +704,12 @@ interface InlineSegmentToken {
   state: InlineState;
 }
 
+interface InlineCodeToken {
+  kind: "code";
+  raw: string;
+  state: InlineState;
+}
+
 interface InlineRawToken {
   kind: "raw";
   text: string;
@@ -663,7 +719,7 @@ interface InlineBrToken {
   kind: "br";
 }
 
-type InlineToken = InlineSegmentToken | InlineRawToken | InlineBrToken;
+type InlineToken = InlineSegmentToken | InlineCodeToken | InlineRawToken | InlineBrToken;
 
 function hasDescendantMarkReset(
   nodes: readonly NodeContent[],
@@ -758,11 +814,7 @@ function collectInlineTokens(
         if (raw) tokens.push({ kind: "segment", text: raw, state });
         continue;
       }
-      const formatted =
-        target === "tex"
-          ? wrapInline(raw, (core) => `\\texttt{${protectSpaces(escapeLatex(core))}}`)
-          : wrapInline(raw, (core) => protectSpaces(formatMarkdownInlineCode(core)));
-      tokens.push({ kind: "segment", text: formatted, state: nextState });
+      tokens.push({ kind: "code", raw, state: nextState });
       continue;
     }
 
@@ -775,6 +827,14 @@ function collectInlineTokens(
 
     collectInlineTokens(node.children, target, nextState, tokens);
   }
+}
+
+function renderCodeToken(token: InlineCodeToken, target: PasteTargetType): string {
+  const formatted =
+    target === "tex"
+      ? wrapInline(token.raw, (core) => `\\texttt{${protectSpaces(escapeLatex(core))}}`)
+      : wrapInline(token.raw, (core) => protectSpaces(formatMarkdownInlineCode(core)));
+  return applyMarks(formatted, token.state, EMPTY_INLINE, target);
 }
 
 function renderInlineChildren(
@@ -794,6 +854,12 @@ function renderInlineChildren(
       marksEqual(prev.state, token.state, target)
     ) {
       prev.text += token.text;
+    } else if (
+      token.kind === "code" &&
+      prev?.kind === "code" &&
+      marksEqual(prev.state, token.state, target)
+    ) {
+      prev.raw += token.raw;
     } else {
       merged.push(token);
     }
@@ -805,6 +871,8 @@ function renderInlineChildren(
       out += BR_SENTINEL;
     } else if (token.kind === "raw") {
       out += token.text;
+    } else if (token.kind === "code") {
+      out += renderCodeToken(token, target);
     } else {
       out += applyMarks(token.text, token.state, EMPTY_INLINE, target);
     }
@@ -882,6 +950,7 @@ function renderListItemParts(
   target: PasteTargetType,
   state: InlineState,
   listDepth: number,
+  orderedDepth: number,
 ): ListItemPart[] {
   const inlineChunks: NodeContent[] = [];
   const parts: ListItemPart[] = [];
@@ -897,7 +966,7 @@ function renderListItemParts(
   for (const child of liNode.children) {
     if (child.type === "element" && (child.tagName === "ul" || child.tagName === "ol")) {
       flushInline();
-      const renderedNested = renderList(child, target, state, listDepth + 1);
+      const renderedNested = renderList(child, target, state, listDepth + 1, orderedDepth);
       if (renderedNested) parts.push({ kind: "list", text: renderedNested });
     } else if (child.type === "element" && (child.tagName === "p" || child.tagName === "div")) {
       flushInline();
@@ -916,13 +985,17 @@ function renderListItemParts(
   return parts;
 }
 
+const LATEX_ENUM_COUNTERS = ["enumi", "enumii", "enumiii", "enumiv"] as const;
+
 function renderList(
   listNode: Element,
   target: PasteTargetType,
   state: InlineState,
   depth: number,
+  orderedDepth = 0,
 ): string {
   const ordered = listNode.tagName === "ol";
+  const nextOrderedDepth = ordered ? orderedDepth + 1 : orderedDepth;
   const rawStart = listNode.properties.start;
   const startAttr =
     typeof rawStart === "number" ? rawStart : Number(typeof rawStart === "string" ? rawStart : "");
@@ -934,12 +1007,16 @@ function renderList(
     const itemIndent = "  ".repeat(depth + 1);
     const contIndent = `${itemIndent}  `;
     const lines: string[] = [`${outerIndent}\\begin{${env}}`];
+    if (ordered && start > 1) {
+      const counter = LATEX_ENUM_COUNTERS[Math.min(orderedDepth, LATEX_ENUM_COUNTERS.length - 1)]!;
+      lines.push(`${itemIndent}\\setcounter{${counter}}{${start - 1}}`);
+    }
     let hasItems = false;
 
     for (const child of listNode.children) {
       if (child.type !== "element") continue;
       if (child.tagName === "li") {
-        const parts = renderListItemParts(child, target, state, depth);
+        const parts = renderListItemParts(child, target, state, depth, nextOrderedDepth);
         if (parts.length === 0) continue;
         hasItems = true;
         const first = parts[0]!;
@@ -964,7 +1041,7 @@ function renderList(
           }
         }
       } else if (child.tagName === "ul" || child.tagName === "ol") {
-        const sub = renderList(child, target, state, depth + 1);
+        const sub = renderList(child, target, state, depth + 1, nextOrderedDepth);
         if (sub) {
           hasItems = true;
           lines.push(sub);
@@ -983,7 +1060,7 @@ function renderList(
   for (const child of listNode.children) {
     if (child.type !== "element") continue;
     if (child.tagName === "li") {
-      const parts = renderListItemParts(child, target, state, depth);
+      const parts = renderListItemParts(child, target, state, depth, nextOrderedDepth);
       if (parts.length === 0) continue;
       const marker = ordered ? `${itemIndex}. ` : "- ";
       itemIndex++;

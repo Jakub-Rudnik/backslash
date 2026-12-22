@@ -445,4 +445,51 @@ describe("edge cases for list ordering, inline code spaces, and nested style res
     );
     expect(convertHtmlToMarkdown(italicReset)).toBe("*Italic* Plain and Under Clean");
   });
+
+  test("escapes Markdown-significant <, &, and _ in literal text and merges adjacent inline code", () => {
+    expect(
+      convertHtmlToMarkdown("<p>Use &lt;br&gt;, A &amp; B, and _var_ <b>literally</b></p>"),
+    ).toBe("Use \\<br>, A \\& B, and \\_var\\_ **literally**");
+    expect(convertHtmlToMarkdown("<p>Use <code>foo</code><code>bar</code>.</p>")).toBe(
+      "Use `foobar`.",
+    );
+    expect(convertHtmlToLatex("<p>Use <code>foo</code><code>bar</code>.</p>")).toBe(
+      "Use \\texttt{foobar}.",
+    );
+  });
+
+  test("respects rowspan/colspan in tables and start attribute on LaTeX ordered lists", () => {
+    const spanTable = [
+      "<table>",
+      "<tr><th>Name</th><th>Score</th></tr>",
+      '<tr><td rowspan="2">Alice</td><td>10</td></tr>',
+      "<tr><td>20</td></tr>",
+      "</table>",
+    ].join("");
+    expect(convertHtmlToMarkdown(spanTable)).toBe(
+      ["| Name | Score |", "| --- | --- |", "| Alice | 10 |", "|  | 20 |"].join("\n"),
+    );
+    expect(convertHtmlToLatex(spanTable)).toBe(
+      [
+        "\\begin{tabular}{ll}",
+        "\\hline",
+        "\\textbf{Name} & \\textbf{Score} \\\\",
+        "\\hline",
+        "Alice & 10 \\\\",
+        " & 20 \\\\",
+        "\\hline",
+        "\\end{tabular}",
+      ].join("\n"),
+    );
+
+    expect(convertHtmlToLatex('<ol start="5"><li>Step five</li><li>Step six</li></ol>')).toBe(
+      [
+        "\\begin{enumerate}",
+        "  \\setcounter{enumi}{4}",
+        "  \\item Step five",
+        "  \\item Step six",
+        "\\end{enumerate}",
+      ].join("\n"),
+    );
+  });
 });
