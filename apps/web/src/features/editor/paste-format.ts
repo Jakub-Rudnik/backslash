@@ -40,6 +40,7 @@ type ColumnAlign = "left" | "center" | "right";
 type NodeContent = RootContent | ElementContent;
 
 const BR_SENTINEL = "\u0000BR\u0000";
+const CODE_SPACE_SENTINEL = "\u0000SP\u0000";
 
 const IGNORED_TAGS = new Set([
   "head",
@@ -459,6 +460,25 @@ function formatMarkdownInlineCode(raw: string): string {
   return needsPadding ? `${fence} ${raw} ${fence}` : `${fence}${raw}${fence}`;
 }
 
+function protectSpaces(text: string): string {
+  return text.replaceAll(" ", CODE_SPACE_SENTINEL);
+}
+
+function restoreSpaces(text: string): string {
+  return text.replaceAll(CODE_SPACE_SENTINEL, " ");
+}
+
+function marksEqual(a: InlineState, b: InlineState, target: PasteTargetType): boolean {
+  return (
+    a.bold === b.bold &&
+    a.italic === b.italic &&
+    a.strike === b.strike &&
+    a.sup === b.sup &&
+    a.sub === b.sub &&
+    (target !== "tex" || a.underline === b.underline)
+  );
+}
+
 function applyLatexMarks(content: string, added: InlineState, parent: InlineState): string {
   let out = content;
   if (added.sup && !parent.sup) out = wrapInline(out, (core) => `\\textsuperscript{${core}}`);
@@ -480,22 +500,19 @@ function applyMarkdownMarks(content: string, added: InlineState, parent: InlineS
   return out;
 }
 
-function applyBlockMarks(content: string, state: InlineState, target: PasteTargetType): string {
-  return content
-    .split("\n\n")
-    .map((part) => {
-      const trimmed = part.trim();
-      if (!trimmed) return "";
-      return target === "tex"
-        ? applyLatexMarks(trimmed, state, EMPTY_INLINE)
-        : applyMarkdownMarks(trimmed, state, EMPTY_INLINE);
-    })
-    .filter(Boolean)
-    .join("\n\n");
+function applyMarks(
+  content: string,
+  added: InlineState,
+  parent: InlineState,
+  target: PasteTargetType,
+): string {
+  return target === "tex"
+    ? applyLatexMarks(content, added, parent)
+    : applyMarkdownMarks(content, added, parent);
 }
 
 function finalizeParagraphLines(raw: string, lineBreak: string): string {
-  const collapse = (line: string) => line.replace(/[ \t]{2,}/g, " ").trim();
+  const collapse = (line: string) => restoreSpaces(line.replace(/[ \t]{2,}/g, " ").trim());
   if (!raw.includes(BR_SENTINEL)) return collapse(raw);
   const segments = raw.split(BR_SENTINEL).map(collapse);
   const paragraphs: string[] = [];
@@ -537,16 +554,13 @@ function extractTableRows(tableNode: Element, target: PasteTargetType): TableRow
       const isHeader = child.tagName === "th";
       const cellState: InlineState =
         target === "tex" && isHeader ? { ...EMPTY_INLINE, bold: true } : EMPTY_INLINE;
-      const inner = renderInlineChildren(child.children, target, cellState)
-        .replaceAll(BR_SENTINEL, " ")
-        .replace(/\s+/g, " ")
-        .trim();
-      const text =
-        target === "tex" && isHeader && inner
-          ? `\\textbf{${inner}}`
-          : target === "md"
-            ? inner.replace(/\|/g, "\\|")
-            : inner;
+      const inner = restoreSpaces(
+        renderInlineChildren(child.children, target, cellState)
+          .replaceAll(BR_SENTINEL, " ")
+          .replace(/\s+/g, " ")
+          .trim(),
+      );
+      const text = target === "md" ? inner.replace(/\|/g, "\\|") : inner;
       cells.push({ text, isHeader, align: cellAlign(child) });
     }
     if (cells.length === 0) return;
@@ -634,18 +648,62 @@ function renderMarkdownTable(tableNode: Element): string {
   return lines.join("\n");
 }
 
+interface InlineSegmentToken {
+  kind: "segment";
+  text: string;
+  state: InlineState;
+}
+
+interface InlineRawToken {
+  kind: "raw";
+  text: string;
+}
+
+interface InlineBrToken {
+  kind: "br";
+}
+
+type InlineToken = InlineSegmentToken | InlineRawToken | InlineBrToken;
+
+function hasDescendantMarkReset(
+  nodes: readonly NodeContent[],
+  parent: InlineState,
+  target: PasteTargetType,
+): boolean {
+  for (const node of nodes) {
+    if (node.type !== "element") continue;
+    if (IGNORED_TAGS.has(node.tagName)) continue;
+    const next = resolveInlineState(node, parent);
+    if (
+      (parent.bold && !next.bold) ||
+      (parent.italic && !next.italic) ||
+      (parent.strike && !next.strike) ||
+      (parent.sup && !next.sup) ||
+      (parent.sub && !next.sub) ||
+      (target === "tex" && parent.underline && !next.underline)
+    ) {
+      return true;
+    }
+    if (hasDescendantMarkReset(node.children, next, target)) return true;
+  }
+  return false;
+}
+
 function renderLink(node: Element, target: PasteTargetType, state: InlineState): string {
   const href = stringProperty(node, "href").trim();
   const nextState = resolveInlineState(node, state);
-  const rendered = renderInlineChildren(node.children, target, nextState);
   if (!VALID_LINK_PROTOCOL.test(href)) {
-    return target === "tex"
-      ? applyLatexMarks(rendered, nextState, state)
-      : applyMarkdownMarks(rendered, nextState, state);
+    return renderInlineChildren(node.children, target, nextState);
   }
 
   const plainLabel = plainTextOf(node.children).trim();
+  const splitInside = hasDescendantMarkReset(node.children, nextState, target);
+  const innerState: InlineState = splitInside
+    ? nextState
+    : { ...EMPTY_INLINE, inLink: true, inHeading: nextState.inHeading };
+  const rendered = renderInlineChildren(node.children, target, innerState);
   const trimmedRendered = rendered.trim();
+  const wrapState = splitInside ? EMPTY_INLINE : nextState;
 
   if (target === "tex") {
     const escapedUrl = escapeLatexUrl(href);
@@ -654,7 +712,7 @@ function renderLink(node: Element, target: PasteTargetType, state: InlineState):
       return `\\href{${escapedUrl}}{${core}}`;
     };
     const linked = trimmedRendered ? wrapInline(rendered, wrapLink) : `\\url{${escapedUrl}}`;
-    return applyLatexMarks(linked, nextState, state);
+    return applyMarks(linked, wrapState, EMPTY_INLINE, target);
   }
 
   const dest = /[\s()]/.test(href) ? `<${href}>` : href;
@@ -663,40 +721,60 @@ function renderLink(node: Element, target: PasteTargetType, state: InlineState):
     return `[${core}](${dest})`;
   };
   const linked = trimmedRendered ? wrapInline(rendered, wrapLink) : `<${href}>`;
-  return applyMarkdownMarks(linked, nextState, state);
+  return applyMarks(linked, wrapState, EMPTY_INLINE, target);
 }
 
-function renderInlineNode(node: NodeContent, target: PasteTargetType, state: InlineState): string {
-  if (node.type === "text") {
-    const normalized = normalizeInlineText(node.value);
-    if (!normalized) return "";
-    return target === "tex" ? escapeLatex(normalized) : escapeMarkdownText(normalized);
+function collectInlineTokens(
+  nodes: readonly NodeContent[],
+  target: PasteTargetType,
+  state: InlineState,
+  tokens: InlineToken[],
+): void {
+  for (const node of nodes) {
+    if (node.type === "text") {
+      const normalized = normalizeInlineText(node.value);
+      if (!normalized) continue;
+      const escaped = target === "tex" ? escapeLatex(normalized) : escapeMarkdownText(normalized);
+      tokens.push({ kind: "segment", text: escaped, state });
+      continue;
+    }
+    if (node.type !== "element") continue;
+    if (IGNORED_TAGS.has(node.tagName)) continue;
+    if (node.tagName === "br") {
+      tokens.push({ kind: "br" });
+      continue;
+    }
+    if (node.tagName === "a") {
+      const linked = renderLink(node, target, state);
+      if (linked) tokens.push({ kind: "raw", text: linked });
+      continue;
+    }
+
+    const nextState = resolveInlineState(node, state);
+
+    if (nextState.code && !state.code) {
+      const raw = rawCodeTextOf(node.children).replace(/[\r\n]+/g, " ");
+      if (!raw.trim()) {
+        if (raw) tokens.push({ kind: "segment", text: raw, state });
+        continue;
+      }
+      const formatted =
+        target === "tex"
+          ? wrapInline(raw, (core) => `\\texttt{${protectSpaces(escapeLatex(core))}}`)
+          : wrapInline(raw, (core) => protectSpaces(formatMarkdownInlineCode(core)));
+      tokens.push({ kind: "segment", text: formatted, state: nextState });
+      continue;
+    }
+
+    if (BLOCK_TAGS.has(node.tagName)) {
+      tokens.push({ kind: "raw", text: " " });
+      collectInlineTokens(node.children, target, nextState, tokens);
+      tokens.push({ kind: "raw", text: " " });
+      continue;
+    }
+
+    collectInlineTokens(node.children, target, nextState, tokens);
   }
-  if (node.type !== "element") return "";
-  if (IGNORED_TAGS.has(node.tagName)) return "";
-  if (node.tagName === "br") return BR_SENTINEL;
-  if (node.tagName === "a") return renderLink(node, target, state);
-
-  const nextState = resolveInlineState(node, state);
-
-  if (nextState.code && !state.code) {
-    const raw = rawCodeTextOf(node.children).replace(/[\r\n]+/g, " ");
-    if (!raw.trim()) return raw;
-    const formatted =
-      target === "tex"
-        ? wrapInline(raw, (core) => `\\texttt{${escapeLatex(core)}}`)
-        : wrapInline(raw, (core) => formatMarkdownInlineCode(core));
-    return target === "tex"
-      ? applyLatexMarks(formatted, nextState, state)
-      : applyMarkdownMarks(formatted, nextState, state);
-  }
-
-  const inner = renderInlineChildren(node.children, target, nextState);
-  const marked =
-    target === "tex"
-      ? applyLatexMarks(inner, nextState, state)
-      : applyMarkdownMarks(inner, nextState, state);
-  return BLOCK_TAGS.has(node.tagName) ? ` ${marked} ` : marked;
 }
 
 function renderInlineChildren(
@@ -704,19 +782,44 @@ function renderInlineChildren(
   target: PasteTargetType,
   state: InlineState,
 ): string {
+  const tokens: InlineToken[] = [];
+  collectInlineTokens(nodes, target, state, tokens);
+
+  const merged: InlineToken[] = [];
+  for (const token of tokens) {
+    const prev = merged.at(-1);
+    if (
+      token.kind === "segment" &&
+      prev?.kind === "segment" &&
+      marksEqual(prev.state, token.state, target)
+    ) {
+      prev.text += token.text;
+    } else {
+      merged.push(token);
+    }
+  }
+
   let out = "";
-  for (const child of nodes) {
-    out += renderInlineNode(child, target, state);
+  for (const token of merged) {
+    if (token.kind === "br") {
+      out += BR_SENTINEL;
+    } else if (token.kind === "raw") {
+      out += token.text;
+    } else {
+      out += applyMarks(token.text, token.state, EMPTY_INLINE, target);
+    }
   }
   return out;
 }
 
 function renderHeading(node: Element, level: number, target: PasteTargetType): string {
   const headingState: InlineState = { ...EMPTY_INLINE, inHeading: true };
-  const content = renderInlineChildren(node.children, target, headingState)
-    .replaceAll(BR_SENTINEL, " ")
-    .replace(/\s+/g, " ")
-    .trim();
+  const content = restoreSpaces(
+    renderInlineChildren(node.children, target, headingState)
+      .replaceAll(BR_SENTINEL, " ")
+      .replace(/\s+/g, " ")
+      .trim(),
+  );
   if (!content) return "";
   if (target === "md") return `${"#".repeat(Math.min(Math.max(level, 1), 6))} ${content}`;
   switch (level) {
@@ -769,53 +872,48 @@ function indentLines(text: string, prefix: string): string {
     .join("\n");
 }
 
+interface ListItemPart {
+  kind: "inline" | "list" | "block";
+  text: string;
+}
+
 function renderListItemParts(
   liNode: Element,
   target: PasteTargetType,
   state: InlineState,
   listDepth: number,
-): { inline: string; nested: string[] } {
+): ListItemPart[] {
   const inlineChunks: NodeContent[] = [];
-  const nested: string[] = [];
+  const parts: ListItemPart[] = [];
 
   function flushInline() {
-    if (inlineChunks.length === 0) return "";
+    if (inlineChunks.length === 0) return;
     const raw = renderInlineChildren(inlineChunks, target, state);
     inlineChunks.length = 0;
     const finalized = finalizeParagraphLines(raw, target === "tex" ? " \\\\\n" : "  \n");
-    return finalized ? applyBlockMarks(finalized, state, target) : "";
+    if (finalized) parts.push({ kind: "inline", text: finalized });
   }
-
-  const inlineParts: string[] = [];
 
   for (const child of liNode.children) {
     if (child.type === "element" && (child.tagName === "ul" || child.tagName === "ol")) {
-      const before = flushInline();
-      if (before) inlineParts.push(before);
+      flushInline();
       const renderedNested = renderList(child, target, state, listDepth + 1);
-      if (renderedNested) nested.push(renderedNested);
+      if (renderedNested) parts.push({ kind: "list", text: renderedNested });
     } else if (child.type === "element" && (child.tagName === "p" || child.tagName === "div")) {
-      const before = flushInline();
-      if (before) inlineParts.push(before);
+      flushInline();
       const inner = renderBlocks([child], target, state, listDepth + 1);
-      if (inner) inlineParts.push(inner);
+      if (inner) parts.push({ kind: "inline", text: inner });
     } else if (child.type === "element" && BLOCK_TAGS.has(child.tagName)) {
-      const before = flushInline();
-      if (before) inlineParts.push(before);
+      flushInline();
       const inner = renderBlocks([child], target, state, listDepth + 1);
-      if (inner) nested.push(inner);
+      if (inner) parts.push({ kind: "block", text: inner });
     } else {
       inlineChunks.push(child);
     }
   }
 
-  const tail = flushInline();
-  if (tail) inlineParts.push(tail);
-
-  return {
-    inline: inlineParts.join("\n\n").trim(),
-    nested,
-  };
+  flushInline();
+  return parts;
 }
 
 function renderList(
@@ -834,6 +932,7 @@ function renderList(
     const env = ordered ? "enumerate" : "itemize";
     const outerIndent = "  ".repeat(depth);
     const itemIndent = "  ".repeat(depth + 1);
+    const contIndent = `${itemIndent}  `;
     const lines: string[] = [`${outerIndent}\\begin{${env}}`];
     let hasItems = false;
 
@@ -841,18 +940,29 @@ function renderList(
       if (child.type !== "element") continue;
       if (child.tagName === "li") {
         const parts = renderListItemParts(child, target, state, depth);
-        if (!parts.inline && parts.nested.length === 0) continue;
+        if (parts.length === 0) continue;
         hasItems = true;
-        if (parts.inline) {
-          const itemLines = parts.inline.split("\n");
+        const first = parts[0]!;
+        if (first.kind === "inline") {
+          const itemLines = first.text.split("\n");
           lines.push(`${itemIndent}\\item ${itemLines[0]}`);
           for (const extra of itemLines.slice(1)) {
-            lines.push(extra ? `${itemIndent}  ${extra}` : "");
+            lines.push(extra ? `${contIndent}${extra}` : "");
           }
         } else {
           lines.push(`${itemIndent}\\item`);
+          lines.push(first.kind === "list" ? first.text : indentLines(first.text, contIndent));
         }
-        for (const sub of parts.nested) lines.push(sub);
+        for (let i = 1; i < parts.length; i++) {
+          const prev = parts[i - 1]!;
+          const part = parts[i]!;
+          if (part.kind === "list") {
+            lines.push(part.text);
+          } else {
+            if (prev.kind === "inline") lines.push("");
+            lines.push(indentLines(part.text, contIndent));
+          }
+        }
       } else if (child.tagName === "ul" || child.tagName === "ol") {
         const sub = renderList(child, target, state, depth + 1);
         if (sub) {
@@ -874,21 +984,25 @@ function renderList(
     if (child.type !== "element") continue;
     if (child.tagName === "li") {
       const parts = renderListItemParts(child, target, state, depth);
-      if (!parts.inline && parts.nested.length === 0) continue;
+      if (parts.length === 0) continue;
       const marker = ordered ? `${itemIndex}. ` : "- ";
       itemIndex++;
       const contIndent = " ".repeat(marker.length);
-      if (parts.inline) {
-        const itemLines = parts.inline.split("\n");
+      const first = parts[0]!;
+      if (first.kind === "inline") {
+        const itemLines = first.text.split("\n");
         lines.push(`${marker}${itemLines[0]}`);
         for (const extra of itemLines.slice(1)) {
           lines.push(extra ? `${contIndent}${extra}` : "");
         }
       } else {
         lines.push(marker.trimEnd());
+        lines.push(indentLines(first.text, contIndent));
       }
-      for (const sub of parts.nested) {
-        lines.push(indentLines(sub, contIndent));
+      for (let i = 1; i < parts.length; i++) {
+        const part = parts[i]!;
+        if (part.kind === "inline") lines.push("");
+        lines.push(indentLines(part.text, contIndent));
       }
     } else if (child.tagName === "ul" || child.tagName === "ol") {
       const sub = renderList(child, target, state, depth + 1);
@@ -913,10 +1027,7 @@ function renderBlocks(
     const raw = renderInlineChildren(inlineBuffer, target, state);
     inlineBuffer.length = 0;
     const finalized = finalizeParagraphLines(raw, target === "tex" ? " \\\\\n" : "  \n");
-    if (finalized) {
-      const wrapped = applyBlockMarks(finalized, state, target);
-      if (wrapped) blocks.push(wrapped);
-    }
+    if (finalized) blocks.push(finalized);
   }
 
   for (const node of nodes) {
@@ -980,10 +1091,7 @@ function renderBlocks(
       } else {
         const raw = renderInlineChildren(node.children, target, nextState);
         const finalized = finalizeParagraphLines(raw, target === "tex" ? " \\\\\n" : "  \n");
-        if (finalized) {
-          const wrapped = applyBlockMarks(finalized, nextState, target);
-          if (wrapped) blocks.push(wrapped);
-        }
+        if (finalized) blocks.push(finalized);
       }
       continue;
     }

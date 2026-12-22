@@ -1,4 +1,4 @@
-import { EditorState } from "@codemirror/state";
+import { EditorSelection, EditorState } from "@codemirror/state";
 import { describe, expect, test } from "vite-plus/test";
 import {
   convertHtmlToLatex,
@@ -8,6 +8,7 @@ import {
   shouldAutoFormatPaste,
 } from "./paste-format";
 import {
+  buildFormattedPasteSpec,
   lastFormattedPaste,
   revertFormattedPasteSpec,
   setFormattedPaste,
@@ -347,8 +348,7 @@ describe("lastFormattedPaste tracking and safe revert", () => {
       changes: { from: 6, to: 6, insert: inserted },
       effects: setFormattedPaste.of({
         id: 1,
-        from: 6,
-        to: 6 + inserted.length,
+        ranges: [{ from: 6, to: 6 + inserted.length }],
         inserted,
         plainText: "world",
       }),
@@ -373,8 +373,7 @@ describe("lastFormattedPaste tracking and safe revert", () => {
     state = state.update({
       effects: setFormattedPaste.of({
         id: 2,
-        from: 0,
-        to: inserted.length,
+        ranges: [{ from: 0, to: inserted.length }],
         inserted,
         plainText: "world",
       }),
@@ -385,5 +384,65 @@ describe("lastFormattedPaste tracking and safe revert", () => {
     state = state.update({ changes: { from: 8, to: 13, insert: "earth" } }).state;
     expect(state.field(lastFormattedPaste)).toBeNull();
     expect(revertFormattedPasteSpec(state, 2)).toBeNull();
+  });
+
+  test("handles multi-selection formatted paste and CRLF plain-text revert at document end", () => {
+    let state = EditorState.create({
+      doc: "foo and foo",
+      selection: EditorSelection.create([
+        EditorSelection.range(0, 3),
+        EditorSelection.range(8, 11),
+      ]),
+      extensions: [EditorState.allowMultipleSelections.of(true), lastFormattedPaste],
+    });
+
+    state = state.update(
+      buildFormattedPasteSpec(state, "\\textbf{a}\n\\textbf{b}", "a\r\nb", 3, true),
+    ).state;
+    expect(state.doc.toString()).toBe("\\textbf{a}\n\\textbf{b} and \\textbf{a}\n\\textbf{b}");
+    expect(state.selection.ranges).toHaveLength(2);
+
+    const revertSpec = revertFormattedPasteSpec(state, 3);
+    expect(revertSpec).not.toBeNull();
+    const reverted = state.update(revertSpec!).state;
+    expect(reverted.doc.toString()).toBe("a\nb and a\nb");
+    expect(reverted.selection.ranges.map((r) => r.head)).toEqual([3, 11]);
+  });
+});
+
+describe("edge cases for list ordering, inline code spaces, and nested style resets", () => {
+  test("preserves order of prose after nested list items in LaTeX and Markdown", () => {
+    const html = "<ul><li>Before<ul><li>Child</li></ul>After</li></ul>";
+    expect(convertHtmlToLatex(html)).toBe(
+      [
+        "\\begin{itemize}",
+        "  \\item Before",
+        "  \\begin{itemize}",
+        "    \\item Child",
+        "  \\end{itemize}",
+        "    After",
+        "\\end{itemize}",
+      ].join("\n"),
+    );
+    expect(convertHtmlToMarkdown(html)).toBe(["- Before", "  - Child", "", "  After"].join("\n"));
+  });
+
+  test("preserves repeated spaces inside inline code while collapsing prose spaces", () => {
+    const html = '<p>Use   <code>"a  b"</code>   now</p>';
+    expect(convertHtmlToMarkdown(html)).toBe('Use `"a  b"` now');
+    expect(convertHtmlToLatex(html)).toBe('Use \\texttt{"a  b"} now');
+  });
+
+  test("splits formatting runs when nested elements reset ancestor styles", () => {
+    const html = '<p><b>Bold <span style="font-weight:normal">Normal</span> Again</b></p>';
+    expect(convertHtmlToLatex(html)).toBe("\\textbf{Bold} Normal \\textbf{Again}");
+    expect(convertHtmlToMarkdown(html)).toBe("**Bold** Normal **Again**");
+
+    const italicReset =
+      '<p><i>Italic <span style="font-style:normal">Plain</span></i> and <u>Under <span style="text-decoration:none">Clean</span></u></p>';
+    expect(convertHtmlToLatex(italicReset)).toBe(
+      "\\textit{Italic} Plain and \\underline{Under} Clean",
+    );
+    expect(convertHtmlToMarkdown(italicReset)).toBe("*Italic* Plain and Under Clean");
   });
 });
