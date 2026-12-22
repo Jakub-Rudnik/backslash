@@ -16,6 +16,7 @@ import { Link, useParams } from "react-router";
 import { toast } from "sonner";
 import { AppHeader } from "@/components/app-header";
 import { CollabStatus } from "@/features/editor/collab-status";
+import type { PeerLocation } from "@/features/editor/peer-location";
 import { CompileErrors } from "@/features/compile/compile-errors";
 import { CompileStatus } from "@/features/compile/compile-status";
 import { BlobViewer } from "@/features/files/blob-viewer";
@@ -394,6 +395,11 @@ function ProjectEditor({
     tabs.open(id);
     setReveal((prev) => ({ fileId: id, line, key: (prev?.key ?? 0) + 1 }));
     sidebar.fileOpened();
+  }
+
+  function jumpToPeer(location: PeerLocation) {
+    if (location.line !== null) openAt(location.fileId, location.line);
+    else openFile(location.fileId);
   }
 
   function jumpTo(e: CompileError) {
@@ -786,7 +792,14 @@ function ProjectEditor({
         {readOnly && <Badge variant="secondary">Read-only</Badge>}
         <div className="flex-1" />
         {!sidebar.phone && <LayoutToggles outputLabel={outputLabel} />}
-        <CollabStatus status={status} me={me} peers={peers} />
+        <CollabStatus
+          status={status}
+          me={me}
+          peers={peers}
+          doc={session?.doc ?? null}
+          files={project.files}
+          onJump={jumpToPeer}
+        />
         <ShareDialog
           projectId={projectId}
           role={role}
