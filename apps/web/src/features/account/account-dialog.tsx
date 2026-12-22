@@ -414,7 +414,7 @@ export function AccountDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="gap-0 overflow-hidden p-0 sm:max-w-3xl">
         <div className="grid max-h-[85vh] sm:h-[34rem] sm:grid-cols-[13rem_minmax(0,1fr)]">
-          <nav className="flex gap-1 overflow-x-auto border-b bg-muted/40 p-3 sm:flex-col sm:border-r sm:border-b-0 sm:p-4">
+          <nav className="flex gap-1 overflow-x-auto border-b bg-muted/40 py-3 pl-3 pr-12 sm:flex-col sm:border-r sm:border-b-0 sm:p-4">
             <DialogTitle className="hidden px-3 pt-1 pb-3 sm:block">Settings</DialogTitle>
             {SECTIONS.map((s) => (
               <button
