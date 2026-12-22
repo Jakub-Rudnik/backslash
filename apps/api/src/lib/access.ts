@@ -28,6 +28,22 @@ const ProjectParams = z.object({ id: ProjectId });
 
 export type ProjectAccess = { user: SessionUser; projectId: string; role: ProjectRole };
 
+export type ProjectAuthorization = { role: ProjectRole } | { error: "not-found" | "forbidden" };
+
+export async function authorizeProject(
+  db: Db,
+  userId: string,
+  projectId: string,
+  min: ProjectRole,
+): Promise<ProjectAuthorization> {
+  const parsed = ProjectId.safeParse(projectId);
+  if (!parsed.success) return { error: "not-found" };
+  const role = await getProjectRole(db, parsed.data, userId);
+  if (role === null) return { error: "not-found" };
+  if (!hasRole(role, min)) return { error: "forbidden" };
+  return { role };
+}
+
 export async function requireProject(
   db: Db,
   req: FastifyRequest,
@@ -37,16 +53,20 @@ export async function requireProject(
   const user = requireUser(req, reply);
   if (!user) return null;
   const parsed = ProjectParams.safeParse(req.params);
-  const role = parsed.success ? await getProjectRole(db, parsed.data.id, user.id) : null;
-  if (!parsed.success || role === null) {
+  if (!parsed.success) {
     void reply.code(404).send({ error: "Project not found" });
     return null;
   }
-  if (!hasRole(role, min)) {
-    void reply.code(403).send({ error: `Requires ${min} access` });
+  const auth = await authorizeProject(db, user.id, parsed.data.id, min);
+  if ("error" in auth) {
+    if (auth.error === "not-found") {
+      void reply.code(404).send({ error: "Project not found" });
+    } else {
+      void reply.code(403).send({ error: `Requires ${min} access` });
+    }
     return null;
   }
-  return { user, projectId: parsed.data.id, role };
+  return { user, projectId: parsed.data.id, role: auth.role };
 }
 
 export function toHeaders(raw: FastifyRequest["headers"]): Headers {

@@ -1,10 +1,18 @@
-import { COMPILE_QUEUE, type CompileJobData, type CompileResult } from "@backslash/shared";
+import {
+  COMPILE_QUEUE,
+  PDF_QUEUE,
+  type CompileJobData,
+  type CompileResult,
+  type PdfInspectRequest,
+  type PdfInspectResult,
+} from "@backslash/shared";
 import { Worker } from "bullmq";
 import { mkdir } from "node:fs/promises";
 import { cleanupOldCompiles } from "./cleanup.ts";
 import { compileJob } from "./compile.ts";
 import { env } from "./config.ts";
 import { valkey } from "./lib/valkey.ts";
+import { pdfInspectJob } from "./pdf.ts";
 import { checkSandbox } from "./sandbox.ts";
 
 await checkSandbox();
@@ -27,6 +35,23 @@ worker.on("error", (err) => {
   console.error("worker error:", err);
 });
 
+const pdfValkey = valkey.duplicate();
+const pdfWorker = new Worker<PdfInspectRequest, PdfInspectResult, "pdf">(
+  PDF_QUEUE,
+  (job) => pdfInspectJob(job.data),
+  { connection: pdfValkey, concurrency: env.CONCURRENCY },
+);
+
+pdfWorker.on("completed", (job, result) => {
+  console.log(`pdf job ${job.id} ${result.kind}`);
+});
+pdfWorker.on("failed", (job, err) => {
+  console.error(`pdf job ${job?.id} failed:`, err);
+});
+pdfWorker.on("error", (err) => {
+  console.error("pdf worker error:", err);
+});
+
 const CACHE_TTL_MS = 15 * 60_000;
 
 const runCleanup = () =>
@@ -37,12 +62,14 @@ const runCleanup = () =>
 await runCleanup();
 const cleanupTimer = setInterval(runCleanup, 5 * 60_000);
 
-console.log(`compiler worker listening on "${COMPILE_QUEUE}" (concurrency ${env.CONCURRENCY})`);
+console.log(
+  `compiler worker listening on "${COMPILE_QUEUE}" and "${PDF_QUEUE}" (concurrency ${env.CONCURRENCY})`,
+);
 
 async function shutdown() {
   clearInterval(cleanupTimer);
-  await worker.close();
-  await valkey.quit();
+  await Promise.all([worker.close(), pdfWorker.close()]);
+  await Promise.all([valkey.quit(), pdfValkey.quit()]);
   process.exit(0);
 }
 

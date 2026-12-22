@@ -1,3 +1,4 @@
+import type { PdfRect, PdfSpot } from "@backslash/shared/synctex";
 import {
   useEffect,
   useEffectEvent,
@@ -17,7 +18,6 @@ import {
   type RenderTask,
 } from "pdfjs-dist";
 import workerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
-import type { PdfRect, PdfSpot } from "@/features/compile/synctex";
 
 GlobalWorkerOptions.workerSrc = workerUrl;
 
