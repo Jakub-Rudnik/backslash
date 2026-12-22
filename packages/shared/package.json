@@ -4,7 +4,10 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
-    "./doc": "./src/doc.ts"
+    "./doc": "./src/doc.ts",
+    "./doc-ops": "./src/doc-ops.ts",
+    "./outline": "./src/outline.ts",
+    "./search": "./src/search.ts"
   },
   "scripts": {
     "test": "vp test",
