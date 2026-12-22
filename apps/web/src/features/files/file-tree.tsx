@@ -507,12 +507,25 @@ export function FileTree({
 
   function onKeyDown(e: KeyboardEvent) {
     if (e.key === "Escape") return setSelected(new Set());
-    const isDelete = e.key === "Delete" || (e.key === "Backspace" && e.metaKey);
-    if (!isDelete || readOnly || editing || e.target instanceof HTMLInputElement) return;
+    if (readOnly || editing || e.target instanceof HTMLInputElement) return;
     const row = e.target instanceof Element ? e.target.closest<HTMLElement>("[data-entry]") : null;
     const focused = row?.dataset.entry;
     const items = selection.length > 0 ? selection : focused ? [entryAt(focused)] : [];
     if (items.length === 0) return;
+    if (e.key === "F2" && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey) {
+      if (items.length !== 1) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const [item] = items;
+      setEditing(
+        item.kind === "file"
+          ? { kind: "rename-file", id: item.id, path: item.path }
+          : { kind: "rename-folder", path: item.path },
+      );
+      return;
+    }
+    const isDelete = e.key === "Delete" || (e.key === "Backspace" && e.metaKey);
+    if (!isDelete) return;
     e.preventDefault();
     if (containsMain(items, mainPath)) {
       toast.error("Can't delete the main file, choose another main file first");
@@ -718,6 +731,7 @@ export function FileTree({
           >
             <HugeiconsIcon icon={PencilEdit01Icon} />
             Rename
+            <DropdownMenuShortcut>F2</DropdownMenuShortcut>
           </DropdownMenuItem>
           {renderMoveTo([target])}
           {!isImageFolder && (
@@ -751,6 +765,7 @@ export function FileTree({
         >
           <HugeiconsIcon icon={PencilEdit01Icon} />
           Rename
+          <DropdownMenuShortcut>F2</DropdownMenuShortcut>
         </DropdownMenuItem>
         {renderMoveTo([target])}
         {project.canBeMain(target.path) && !isMain && (

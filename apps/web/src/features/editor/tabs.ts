@@ -1,3 +1,4 @@
+import { parentDir } from "@backslash/shared/doc";
 import * as z from "zod";
 
 export interface Tab {
@@ -174,4 +175,27 @@ export function tabLabels(paths: readonly string[]): TabLabel[] {
     const others = split.filter((s, j) => j !== i && s.name === name).map((s) => s.dirs);
     return { name, folder: others.length > 0 ? distinctFolder(dirs, others) : "" };
   });
+}
+
+export function fileNameOf(path: string): string {
+  return path.slice(path.lastIndexOf("/") + 1);
+}
+
+export function renameSelectionRange(name: string): [number, number] {
+  const dot = name.lastIndexOf(".");
+  return [0, dot > 0 ? dot : name.length];
+}
+
+export type TabRenameResult =
+  | { kind: "unchanged" }
+  | { kind: "rename"; path: string }
+  | { kind: "error"; message: string };
+
+export function resolveTabRename(currentPath: string, input: string): TabRenameResult {
+  const trimmed = input.trim();
+  const currentName = fileNameOf(currentPath);
+  if (!trimmed || trimmed === currentName) return { kind: "unchanged" };
+  if (trimmed.includes("/")) return { kind: "error", message: "File name can't contain '/'" };
+  const dir = parentDir(currentPath);
+  return { kind: "rename", path: dir ? `${dir}/${trimmed}` : trimmed };
 }

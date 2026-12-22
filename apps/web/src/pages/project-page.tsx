@@ -20,7 +20,7 @@ import { CompileErrors } from "@/features/compile/compile-errors";
 import { CompileStatus } from "@/features/compile/compile-status";
 import { BlobViewer } from "@/features/files/blob-viewer";
 import { FileDropZone } from "@/features/files/file-drop-zone";
-import type { FileTreeHandle } from "@/features/files/file-tree";
+import { FILE_TREE_DROP, type FileTreeHandle } from "@/features/files/file-tree";
 import { LatexEditor, type EditorImageUpload, type Reveal } from "@/features/editor/latex-editor";
 import {
   formatAddToMainLabel,
@@ -68,6 +68,23 @@ import { downloadZip as zipFiles } from "@/features/files/download";
 const ZOOM_STEPS = [0.5, 0.75, 1, 1.25, 1.5, 2, 3];
 const DEFAULT_ZOOM_STEP = 2;
 const MISSING_PACKAGES_TOAST_ID = "missing-latex-packages";
+
+function isRenameShortcutTarget(target: EventTarget | null) {
+  if (!(target instanceof Element)) return true;
+  if (
+    target instanceof HTMLInputElement ||
+    target instanceof HTMLTextAreaElement ||
+    target instanceof HTMLSelectElement
+  ) {
+    return false;
+  }
+  if (target instanceof HTMLElement && target.isContentEditable && !target.closest(".cm-editor")) {
+    return false;
+  }
+  if (target.closest('[role="dialog"], [role="alertdialog"], [role="menu"]')) return false;
+  if (target.closest(FILE_TREE_DROP)) return false;
+  return true;
+}
 
 function waitForSync(provider: HocuspocusProvider, timeoutMs = 5000): Promise<boolean> {
   if (!provider.hasUnsyncedChanges) return Promise.resolve(true);
@@ -225,6 +242,7 @@ function ProjectEditor({
   });
   const active = project.files.find((f) => f.id === tabs.activeId) ?? null;
   const [focusKey, setFocusKey] = useState(0);
+  const [renamingTabId, setRenamingTabId] = useState<string | null>(null);
   const [reveal, setReveal] = useState<(Reveal & { fileId: string }) | null>(null);
   const [syncError, setSyncError] = useState<Error | null>(null);
   const mainFile = project.files.find((f) => f.id === project.mainId) ?? null;
@@ -333,6 +351,34 @@ function ProjectEditor({
     };
   }
 
+  const activeRenamingTabId =
+    !readOnly && !sidebar.phone && layout.showCode && tabs.tabs.some((t) => t.id === renamingTabId)
+      ? renamingTabId
+      : null;
+
+  function renameTabFile(id: string, nextPath: string): string | null {
+    if (readOnly) return "Read-only";
+    const validationError = project.validatePath(nextPath, id);
+    if (validationError) return validationError;
+    try {
+      project.rename(id, nextPath);
+    } catch (err) {
+      return err instanceof Error ? err.message : String(err);
+    }
+    return null;
+  }
+
+  function startRenameActiveTab() {
+    if (readOnly || !activeId || sidebar.phone) return;
+    if (!layout.showCode) updateLayout({ showCode: true });
+    setRenamingTabId(activeId);
+  }
+
+  function endTabRename(restoreFocus: boolean) {
+    setRenamingTabId(null);
+    if (restoreFocus) setFocusKey((key) => key + 1);
+  }
+
   const tabActions: TabActions = {
     activate: focusing(tabs.activate),
     keep: tabs.keep,
@@ -344,6 +390,7 @@ function ProjectEditor({
       flushSync(() => sidebar.show("files"));
       fileTree.reveal(id);
     },
+    rename: renameTabFile,
   };
 
   const viewContext: ViewContext = {
@@ -439,6 +486,21 @@ function ProjectEditor({
     (e) => leftAlt(e) && /^Digit[1-9]$/.test(e.code),
     (e) => focusing(tabs.activateAt)(Number(e.code.slice(-1)) - 1),
   );
+  useShortcut(
+    (e) =>
+      !readOnly &&
+      activeId !== null &&
+      !sidebar.phone &&
+      layout.showCode &&
+      activeRenamingTabId === null &&
+      e.key === "F2" &&
+      !e.ctrlKey &&
+      !e.metaKey &&
+      !e.altKey &&
+      !e.shiftKey &&
+      isRenameShortcutTarget(e.target),
+    startRenameActiveTab,
+  );
 
   const errors = build.latest?.errors ?? [];
   const errorCounts = new Map<string, number>();
@@ -449,6 +511,17 @@ function ProjectEditor({
   const activeTab = tabs.tabs.find((t) => t.id === activeId);
   const tabCommands: PaletteCommand[] = activeTab
     ? [
+        ...(!readOnly && !sidebar.phone
+          ? [
+              {
+                id: "rename-active-file",
+                title: "Rename active file",
+                keys: "F2",
+                takesFocus: true,
+                run: startRenameActiveTab,
+              },
+            ]
+          : []),
         { id: "close-tab", title: "Close tab", keys: "Alt+W", run: closeActiveTab },
         {
           id: "close-other-tabs",
@@ -647,6 +720,10 @@ function ProjectEditor({
           files={project.files}
           peers={peers}
           errorCounts={errorCounts}
+          readOnly={readOnly}
+          renamingId={activeRenamingTabId}
+          onStartRename={setRenamingTabId}
+          onEndRename={endTabRename}
           actions={tabActions}
         />
       )}

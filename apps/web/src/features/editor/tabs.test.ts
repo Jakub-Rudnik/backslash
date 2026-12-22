@@ -2,12 +2,15 @@ import { describe, expect, test } from "vite-plus/test";
 import {
   closeOtherTabs,
   closeTab,
+  fileNameOf,
   keepTab,
   moveTab,
   NO_TABS,
   openTab,
   parseStoredTabs,
   reconcileTabs,
+  renameSelectionRange,
+  resolveTabRename,
   restoreTabs,
   serializeTabs,
   stepTab,
@@ -253,5 +256,47 @@ describe("stored tabs", () => {
     for (const broken of [null, "", "{", "[]", '"tabs"', '{"tabs":7}']) {
       expect(parseStoredTabs(broken)).toEqual({ ...NO_TABS, positions: {} });
     }
+  });
+});
+
+describe("tab rename helpers", () => {
+  test("extracts the file basename and selects the stem before the extension", () => {
+    expect(fileNameOf("main.tex")).toBe("main.tex");
+    expect(fileNameOf("chapters/intro.tex")).toBe("intro.tex");
+    expect(fileNameOf("a/b/archive.tar.gz")).toBe("archive.tar.gz");
+
+    expect(renameSelectionRange("main.tex")).toEqual([0, 4]);
+    expect(renameSelectionRange("archive.tar.gz")).toEqual([0, 11]);
+    expect(renameSelectionRange("Makefile")).toEqual([0, 8]);
+    expect(renameSelectionRange(".env")).toEqual([0, 4]);
+  });
+
+  test("resolves renamed paths while preserving the parent folder and rejecting slashes", () => {
+    expect(resolveTabRename("main.tex", "paper.tex")).toEqual({
+      kind: "rename",
+      path: "paper.tex",
+    });
+    expect(resolveTabRename("chapters/intro.tex", "overview.tex")).toEqual({
+      kind: "rename",
+      path: "chapters/overview.tex",
+    });
+    expect(resolveTabRename("a/b/intro.tex", "  overview.tex  ")).toEqual({
+      kind: "rename",
+      path: "a/b/overview.tex",
+    });
+
+    expect(resolveTabRename("chapters/intro.tex", "intro.tex")).toEqual({ kind: "unchanged" });
+    expect(resolveTabRename("chapters/intro.tex", "  intro.tex  ")).toEqual({ kind: "unchanged" });
+    expect(resolveTabRename("chapters/intro.tex", "")).toEqual({ kind: "unchanged" });
+    expect(resolveTabRename("chapters/intro.tex", "   ")).toEqual({ kind: "unchanged" });
+
+    expect(resolveTabRename("chapters/intro.tex", "sub/overview.tex")).toEqual({
+      kind: "error",
+      message: "File name can't contain '/'",
+    });
+    expect(resolveTabRename("main.tex", "/main.tex")).toEqual({
+      kind: "error",
+      message: "File name can't contain '/'",
+    });
   });
 });
