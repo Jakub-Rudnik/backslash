@@ -7,6 +7,12 @@
 {$SITE_ADDRESS} {
 	encode zstd gzip
 
+	handle /api/mcp {
+		reverse_proxy api:3000 {
+			flush_interval -1
+		}
+	}
+
 	handle /api/* {
 		reverse_proxy api:3000
 	}
