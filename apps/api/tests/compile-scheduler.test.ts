@@ -4,7 +4,10 @@ import { CompileTimeoutError } from "../src/features/compile/compile.backend.ts"
 import { compileScheduler, type CompileRecord } from "../src/features/compile/compile.scheduler.ts";
 import { CompileInputError } from "../src/features/compile/compile.service.ts";
 
-type Run = { state: string; finish: (outcome?: Error) => void };
+type Run = {
+  state: string;
+  finish: (outcome?: Error | { status: "success" | "error"; log: string }) => void;
+};
 
 const ann = { id: "u1", name: "Ann" };
 const bob = { id: "u2", name: "Bob" };
@@ -15,6 +18,7 @@ function setup() {
   let state = "v1";
   const runs: Run[] = [];
   const published: SharedBuild[] = [];
+  const savedLogs: Array<{ projectId: string; seq: number; log: string }> = [];
   const records: CompileRecord[] = [];
   const log = { error: () => {} } as never;
 
@@ -26,15 +30,25 @@ function setup() {
         new Promise((resolve, reject) => {
           runs.push({
             state: request.mainFile,
-            finish: (outcome) =>
-              outcome
-                ? reject(outcome)
-                : resolve({ jobId: `job-${runs.length}`, status: "success", log: "", errors: [] }),
+            finish: (outcome) => {
+              if (outcome instanceof Error) {
+                reject(outcome);
+                return;
+              }
+              resolve({
+                jobId: `job-${runs.length}`,
+                status: outcome?.status ?? "success",
+                log: outcome?.log ?? "",
+                errors: [],
+              });
+            },
           });
         }),
       outputPath: () => "",
     },
     saveBuild: async (_projectId, jobId) => `pdf-of-${jobId}`,
+    saveLog: async (projectId, seqNum, content) =>
+      void savedLogs.push({ projectId, seq: seqNum, log: content }),
     publish: async (_projectId, build) => void published.push(build),
     record: async (compile) => void records.push(compile),
     log,
@@ -44,6 +58,7 @@ function setup() {
     scheduler,
     runs,
     published,
+    savedLogs,
     records,
     edit: (next: string) => {
       state = next;
@@ -116,4 +131,64 @@ test("a missing project gets no compile", async () => {
   const { scheduler, runs } = setup();
   expect(await scheduler.request("missing", ann)).toBeNull();
   expect(runs).toHaveLength(0);
+});
+
+test("saveLog stores compile logs when backend returns a log", async () => {
+  const { scheduler, runs, savedLogs } = setup();
+
+  const seq1 = await scheduler.request("p1", ann);
+  expect(seq1).toBe(1);
+  await expect.poll(() => runs.length).toBe(1);
+  runs[0]!.finish({ status: "success", log: "This is pdfTeX\nOutput written" });
+
+  await expect.poll(() => savedLogs.length).toBe(1);
+  expect(savedLogs[0]).toEqual({
+    projectId: "p1",
+    seq: 1,
+    log: "This is pdfTeX\nOutput written",
+  });
+
+  const seq2 = await scheduler.request("p1", bob);
+  expect(seq2).toBe(2);
+  await expect.poll(() => runs.length).toBe(2);
+  runs[1]!.finish(new CompileInputError("No main file"));
+  await expect.poll(() => scheduler.isRunning("p1")).toBe(false);
+  expect(savedLogs).toHaveLength(1);
+});
+
+test("waitFor resolves on build completion, coalesced builds, immediate cache, and timeout", async () => {
+  const { scheduler, runs } = setup();
+
+  expect(scheduler.isRunning("p1")).toBe(false);
+  const seq1 = await scheduler.request("p1", ann);
+  expect(seq1).toBe(1);
+  expect(scheduler.isRunning("p1")).toBe(true);
+  await expect.poll(() => runs.length).toBe(1);
+
+  const waitTimeout = await scheduler.waitFor("p1", 1, 20);
+  expect(waitTimeout).toBeNull();
+
+  const seq2 = await scheduler.request("p1", bob);
+  const seq3 = await scheduler.request("p1", cid);
+  expect(seq2).toBe(2);
+  expect(seq3).toBe(2);
+
+  const waitingFor1 = scheduler.waitFor("p1", 1, 2_000);
+  const waitingFor2 = scheduler.waitFor("p1", 2, 2_000);
+
+  runs[0]!.finish({ status: "success", log: "log 1" });
+  const build1 = await waitingFor1;
+  expect(build1?.seq).toBe(1);
+  expect(build1?.status).toBe("success");
+
+  await expect.poll(() => runs.length).toBe(2);
+  runs[1]!.finish({ status: "error", log: "log 2" });
+  const build2 = await waitingFor2;
+  expect(build2?.seq).toBe(2);
+  expect(build2?.status).toBe("error");
+
+  await expect.poll(() => scheduler.isRunning("p1")).toBe(false);
+
+  const cached = await scheduler.waitFor("p1", 1, 50);
+  expect(cached?.seq).toBe(2);
 });

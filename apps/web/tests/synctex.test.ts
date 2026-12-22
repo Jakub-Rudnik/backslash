@@ -1,5 +1,5 @@
+import { parseSynctex, pdfSpotFor, sourceAt } from "@backslash/shared/synctex";
 import { expect, test } from "vite-plus/test";
-import { parseSynctex, pdfSpotFor, sourceAt } from "@/features/compile/synctex";
 import edgeCases from "./fixtures/edge-cases.synctex?raw";
 import sample from "./fixtures/sample.synctex?raw";
 

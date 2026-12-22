@@ -1,10 +1,12 @@
 import {
   AcceptedInvite,
+  AccessTokenSummary,
   AccountUsage,
   AdminProjectPage,
   AdminStats,
   AdminUserPage,
   CompileStarted,
+  CreatedAccessToken,
   CreatedInvite,
   CreatedProject,
   ErrorResponse,
@@ -15,6 +17,7 @@ import {
   ProjectSummary,
   ServerConfig,
   UploadedBlob,
+  type CreateAccessToken,
   type GrantableRole,
   type ProjectType,
   type UpdateAdminUser,
@@ -57,6 +60,12 @@ const project = (id: string) => `/projects/${encodeURIComponent(id)}`;
 export const api = {
   config: () => call(ServerConfig, "GET", "/config"),
   usage: () => call(AccountUsage, "GET", "/account/usage"),
+  tokens: () => call(z.array(AccessTokenSummary), "GET", "/account/tokens"),
+  createToken: (input: CreateAccessToken) =>
+    call(CreatedAccessToken, "POST", "/account/tokens", input),
+  revokeToken: async (id: string) => {
+    await send("DELETE", `/account/tokens/${encodeURIComponent(id)}`);
+  },
   preferences: () => call(PreferencesPatch, "GET", "/me/preferences"),
   updatePreferences: (patch: PreferencesPatch) =>
     call(PreferencesPatch, "PATCH", "/me/preferences", patch),
