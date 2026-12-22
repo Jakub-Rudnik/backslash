@@ -442,3 +442,31 @@ test("setStyle updates built-in style and style sheet on Markdown projects only"
   expect(getBuiltInStyle(doc)).toBe("serif");
   expect(getStyleSheet(doc)).toBeNull();
 });
+
+test("replace_all preflights projected size before mutating and __proto__ path records version", () => {
+  const doc = new Y.Doc();
+  createFile(doc, "dense.tex", "a".repeat(MAX_FILE_SIZE));
+
+  const start = performance.now();
+  expectDocOpError(
+    () =>
+      applyOps(doc, "latex", [
+        {
+          op: "editText",
+          path: "dense.tex",
+          edits: [{ old_string: "a", new_string: "a".repeat(1000), replace_all: true }],
+        },
+      ]),
+    "too_large",
+  );
+  expect(performance.now() - start).toBeLessThan(500);
+  expect(textOf(doc, "dense.tex")?.length).toBe(MAX_FILE_SIZE);
+
+  const protoDoc = new Y.Doc();
+  const created = applyOps(protoDoc, "latex", [
+    { op: "writeText", path: "__proto__", content: "safe" },
+  ]);
+  expect(Object.getPrototypeOf(created.versions)).toBeNull();
+  expect(Object.prototype.hasOwnProperty.call(created.versions, "__proto__")).toBe(true);
+  expect(created.versions["__proto__"]).toBe(fileVersion("safe"));
+});

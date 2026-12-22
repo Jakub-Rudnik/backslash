@@ -18,6 +18,7 @@
     "@types/mdast": "catalog:",
     "lib0": "catalog:",
     "mdast-util-to-string": "catalog:",
+    "re2js": "catalog:",
     "remark-gfm": "catalog:",
     "remark-parse": "catalog:",
     "unified": "catalog:",

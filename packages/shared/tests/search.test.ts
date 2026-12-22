@@ -101,3 +101,19 @@ test("searchProjectFiles supports regex, glob filtering, contextLines, and limit
   expect(capped.truncated).toBe(true);
   expect(capped.files.reduce((sum, f) => sum + f.matches.length, 0)).toBe(2);
 });
+
+test("searchProjectFiles runs regexes in linear time and stops lazily at limit on dense lines", () => {
+  const redosInput = [{ id: "1", path: "a.tex", text: `${"a".repeat(50_000)}!` }];
+  const redosStart = performance.now();
+  const redosRes = searchProjectFiles(redosInput, "(a+)+$", { regex: true });
+  expect(performance.now() - redosStart).toBeLessThan(500);
+  expect(redosRes).toEqual({ files: [], truncated: false });
+
+  const denseLine = [{ id: "1", path: "dense.tex", text: "a".repeat(1_000_000) }];
+  const limitStart = performance.now();
+  const limited = searchProjectFiles(denseLine, "a", { limit: 1 });
+  expect(performance.now() - limitStart).toBeLessThan(200);
+  expect(limited.truncated).toBe(true);
+  expect(limited.files[0]?.matches).toHaveLength(1);
+  expect(limited.files[0]?.matches[0]).toMatchObject({ line: 1, from: 0, to: 1 });
+});

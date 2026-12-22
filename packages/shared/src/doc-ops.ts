@@ -155,7 +155,42 @@ function wrapPathMutation<T>(fn: () => T): T {
   }
 }
 
-function applyEditText(doc: Y.Doc, op: z.infer<typeof EditTextOp>, touchedIds: Set<string>): void {
+interface SizeState {
+  beforeById: Map<string, number>;
+  beforeTotal: number;
+  currentTotal: number;
+}
+
+const MAX_GRANULAR_REPLACE_ALL = 1000;
+
+function checkProjectedSize(
+  path: string,
+  fileId: string,
+  projectedFileSize: number,
+  projectedTotal: number,
+  sizes: SizeState,
+): void {
+  const beforeFileSize = sizes.beforeById.get(fileId) ?? 0;
+  if (projectedFileSize > MAX_FILE_SIZE && projectedFileSize > beforeFileSize) {
+    throw new DocOpError(
+      "too_large",
+      `File "${path}" exceeds maximum size of ${MAX_FILE_SIZE} characters`,
+    );
+  }
+  if (projectedTotal > MAX_PROJECT_SIZE && projectedTotal > sizes.beforeTotal) {
+    throw new DocOpError(
+      "too_large",
+      `Project exceeds maximum size of ${MAX_PROJECT_SIZE} characters`,
+    );
+  }
+}
+
+function applyEditText(
+  doc: Y.Doc,
+  op: z.infer<typeof EditTextOp>,
+  touchedIds: Set<string>,
+  sizes: SizeState,
+): void {
   const file = listFiles(doc).find((f) => f.path === op.path);
   if (!file) throw new DocOpError("not_found", `File not found: ${op.path}`);
   if (file.kind !== "text") throw new DocOpError("not_text", `Cannot edit binary file: ${op.path}`);
@@ -167,35 +202,70 @@ function applyEditText(doc: Y.Doc, op: z.infer<typeof EditTextOp>, touchedIds: S
       throw new DocOpError("invalid", "old_string must not be empty");
     }
     const current = file.text.toJSON();
+    const deltaPerMatch = newStr.length - oldStr.length;
     const offsets: number[] = [];
+    let matchCount = 0;
     for (
       let pos = current.indexOf(oldStr);
       pos !== -1;
       pos = current.indexOf(oldStr, pos + oldStr.length)
     ) {
-      offsets.push(pos);
+      matchCount++;
+      if (edit.replace_all) {
+        if (deltaPerMatch > 0) {
+          const delta = matchCount * deltaPerMatch;
+          checkProjectedSize(
+            op.path,
+            file.id,
+            current.length + delta,
+            sizes.currentTotal + delta,
+            sizes,
+          );
+        }
+        if (offsets.length <= MAX_GRANULAR_REPLACE_ALL) {
+          offsets.push(pos);
+        }
+      } else if (offsets.length <= MAX_LISTED_LINES) {
+        offsets.push(pos);
+      }
     }
-    if (offsets.length === 0) {
+    if (matchCount === 0) {
       throw new DocOpError(
         "conflict",
         `old_string not found in "${op.path}"; re-read the file to check exact content and whitespace`,
       );
     }
-    if (offsets.length > 1 && !edit.replace_all) {
+    if (matchCount > 1 && !edit.replace_all) {
       const lines = formatMatchLines(current, offsets);
       throw new DocOpError(
         "conflict",
-        `old_string matches ${offsets.length} times at lines ${lines}; add surrounding context or set replace_all: true`,
+        `old_string matches ${matchCount} times at lines ${lines}; add surrounding context or set replace_all: true`,
       );
     }
+    const totalDelta = matchCount * deltaPerMatch;
+    checkProjectedSize(
+      op.path,
+      file.id,
+      current.length + totalDelta,
+      sizes.currentTotal + totalDelta,
+      sizes,
+    );
     if (oldStr !== newStr) {
-      for (let i = offsets.length - 1; i >= 0; i--) {
-        const offset = offsets[i]!;
-        file.text.delete(offset, oldStr.length);
-        if (newStr.length > 0) {
-          file.text.insert(offset, newStr);
+      if (matchCount > MAX_GRANULAR_REPLACE_ALL) {
+        const next = current.split(oldStr).join(newStr);
+        const diff = simpleDiffString(current, next);
+        if (diff.remove > 0) file.text.delete(diff.index, diff.remove);
+        if (diff.insert.length > 0) file.text.insert(diff.index, diff.insert);
+      } else {
+        for (let i = offsets.length - 1; i >= 0; i--) {
+          const offset = offsets[i]!;
+          file.text.delete(offset, oldStr.length);
+          if (newStr.length > 0) {
+            file.text.insert(offset, newStr);
+          }
         }
       }
+      sizes.currentTotal += totalDelta;
     }
   }
   touchedIds.add(file.id);
@@ -205,6 +275,7 @@ function applyWriteText(
   doc: Y.Doc,
   op: z.infer<typeof WriteTextOp>,
   touchedIds: Set<string>,
+  sizes: SizeState,
 ): void {
   const next = normalizeText(op.content);
   const existing = listFiles(doc).find((f) => f.path === op.path);
@@ -226,16 +297,21 @@ function applyWriteText(
         `Version mismatch: expected ${op.expectedVersion}, current is ${curVersion}; re-read file first`,
       );
     }
+    const delta = next.length - current.length;
+    checkProjectedSize(op.path, existing.id, next.length, sizes.currentTotal + delta, sizes);
     const diff = simpleDiffString(current, next);
     if (diff.remove > 0) existing.text.delete(diff.index, diff.remove);
     if (diff.insert.length > 0) existing.text.insert(diff.index, diff.insert);
+    sizes.currentTotal += delta;
     touchedIds.add(existing.id);
     return;
   }
   if (op.expectedVersion !== undefined) {
     throw new DocOpError("not_found", `File not found: ${op.path}`);
   }
+  checkProjectedSize(op.path, "", next.length, sizes.currentTotal + next.length, sizes);
   const id = wrapPathMutation(() => createFile(doc, op.path, next));
+  sizes.currentTotal += next.length;
   touchedIds.add(id);
 }
 
@@ -259,9 +335,12 @@ function applyMovePath(doc: Y.Doc, op: z.infer<typeof MovePathOp>, touchedIds: S
   }
 }
 
-function applyDeleteFile(doc: Y.Doc, op: z.infer<typeof DeleteFileOp>): void {
+function applyDeleteFile(doc: Y.Doc, op: z.infer<typeof DeleteFileOp>, sizes: SizeState): void {
   const file = listFiles(doc).find((f) => f.path === op.path);
   if (!file) throw new DocOpError("not_found", `File not found: ${op.path}`);
+  if (file.kind === "text") {
+    sizes.currentTotal -= file.text.length;
+  }
   deleteDocFile(doc, file.id);
 }
 
@@ -317,21 +396,31 @@ function applySetStyle(doc: Y.Doc, type: ProjectType, op: z.infer<typeof SetStyl
   }
 }
 
-function executeOps(doc: Y.Doc, type: ProjectType, ops: DocOp[]): Record<string, string> {
+function executeOps(
+  doc: Y.Doc,
+  type: ProjectType,
+  ops: DocOp[],
+  before: { byId: Map<string, number>; total: number },
+): Record<string, string> {
   const touchedIds = new Set<string>();
+  const sizes: SizeState = {
+    beforeById: before.byId,
+    beforeTotal: before.total,
+    currentTotal: before.total,
+  };
   for (const op of ops) {
     switch (op.op) {
       case "editText":
-        applyEditText(doc, op, touchedIds);
+        applyEditText(doc, op, touchedIds, sizes);
         break;
       case "writeText":
-        applyWriteText(doc, op, touchedIds);
+        applyWriteText(doc, op, touchedIds, sizes);
         break;
       case "movePath":
         applyMovePath(doc, op, touchedIds);
         break;
       case "deleteFile":
-        applyDeleteFile(doc, op);
+        applyDeleteFile(doc, op, sizes);
         break;
       case "setMainFile":
         applySetMainFile(doc, type, op);
@@ -344,7 +433,7 @@ function executeOps(doc: Y.Doc, type: ProjectType, ops: DocOp[]): Record<string,
         break;
     }
   }
-  const versions: Record<string, string> = {};
+  const versions: Record<string, string> = Object.create(null);
   for (const file of listFiles(doc)) {
     if (file.kind === "text" && touchedIds.has(file.id)) {
       versions[file.path] = fileVersion(file.text.toJSON());
@@ -393,18 +482,19 @@ function checkSizeLimits(
 
 function applyOps(doc: Y.Doc, type: ProjectType, ops: DocOp[]): DocOpResult {
   const scratch = new Y.Doc();
+  let before: { byId: Map<string, number>; total: number };
   try {
     Y.applyUpdate(scratch, Y.encodeStateAsUpdate(doc));
-    const before = measureTextSizes(scratch);
-    executeOps(scratch, type, ops);
+    before = measureTextSizes(scratch);
+    executeOps(scratch, type, ops, before);
     checkSizeLimits(scratch, before);
   } finally {
     scratch.destroy();
   }
 
-  let versions: Record<string, string> = {};
+  let versions: Record<string, string> = Object.create(null);
   doc.transact(() => {
-    versions = executeOps(doc, type, ops);
+    versions = executeOps(doc, type, ops, before);
   }, "mcp");
 
   return {

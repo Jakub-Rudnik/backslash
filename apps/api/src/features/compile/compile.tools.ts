@@ -134,19 +134,21 @@ function formatLogSlice(seq: number, rawLog: string, opts: LogSliceOptions): str
 
   const out: string[] = [];
   let bytes = 0;
+  let emitted = 0;
   for (const entry of selected) {
     const formatted = `${entry.line}: ${entry.text}`;
     const size = Buffer.byteLength(formatted, "utf8") + 1;
-    if (out.length > 0 && bytes + size > LOG_MAX_BYTES) {
+    if (emitted > 0 && bytes + size > LOG_MAX_BYTES) {
       out.push("... [log output truncated at 32KB]");
       break;
     }
     out.push(formatted);
     bytes += size;
+    emitted++;
   }
 
   const first = selected[0]!.line;
-  const last = selected[Math.min(selected.length, out.length) - 1]!.line;
+  const last = selected[emitted - 1]!.line;
   const qualifier = opts.grep
     ? `${filtered.length} matching lines`
     : `lines ${first}-${last}/${total}`;

@@ -191,26 +191,39 @@ export const fileTools: McpTool[] = [
       const out: string[] = [];
       for (const file of result.files) {
         out.push(`${file.path}:`);
-        const seenLines = new Set<number>();
-        let prevEndLine = -1;
-        for (const match of file.matches) {
-          if (seenLines.has(match.line)) continue;
-          seenLines.add(match.line);
-          if (contextLines === 0) {
+        if (contextLines === 0) {
+          const seenLines = new Set<number>();
+          for (const match of file.matches) {
+            if (seenLines.has(match.line)) continue;
+            seenLines.add(match.line);
             out.push(`  ${match.line}: ${match.text}`);
-            continue;
           }
+          continue;
+        }
+        const linesByNumber = new Map<number, { text: string; isMatch: boolean }>();
+        for (const match of file.matches) {
           const blockStart = match.line - match.before.length;
-          if (prevEndLine !== -1 && blockStart > prevEndLine + 1) out.push("  --");
           for (let i = 0; i < match.before.length; i++) {
             const lineNum = blockStart + i;
-            if (lineNum > prevEndLine) out.push(`  ${lineNum}- ${match.before[i] ?? ""}`);
+            if (!linesByNumber.has(lineNum)) {
+              linesByNumber.set(lineNum, { text: match.before[i] ?? "", isMatch: false });
+            }
           }
-          out.push(`  ${match.line}: ${match.text}`);
+          linesByNumber.set(match.line, { text: match.text, isMatch: true });
           for (let i = 0; i < match.after.length; i++) {
-            out.push(`  ${match.line + 1 + i}- ${match.after[i] ?? ""}`);
+            const lineNum = match.line + 1 + i;
+            if (!linesByNumber.has(lineNum)) {
+              linesByNumber.set(lineNum, { text: match.after[i] ?? "", isMatch: false });
+            }
           }
-          prevEndLine = match.line + match.after.length;
+        }
+        const ordered = Array.from(linesByNumber.keys()).toSorted((a, b) => a - b);
+        let prevLine = -1;
+        for (const lineNum of ordered) {
+          if (prevLine !== -1 && lineNum > prevLine + 1) out.push("  --");
+          const entry = linesByNumber.get(lineNum)!;
+          out.push(`  ${lineNum}${entry.isMatch ? ":" : "-"} ${entry.text}`);
+          prevLine = lineNum;
         }
       }
       if (result.truncated) {

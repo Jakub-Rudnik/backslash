@@ -1,3 +1,5 @@
+import { RE2JS } from "re2js";
+
 export interface SearchableFile {
   id: string;
   path: string;
@@ -69,7 +71,7 @@ export function searchFiles(
   return { files: results, truncated: false };
 }
 
-function globToRegExp(pattern: string): RegExp {
+function globToRegExp(pattern: string): RE2JS {
   let out = "^";
   for (let i = 0; i < pattern.length; i++) {
     const ch = pattern[i]!;
@@ -106,31 +108,29 @@ function globToRegExp(pattern: string): RegExp {
     }
   }
   out += "$";
-  return new RegExp(out);
+  return RE2JS.compile(out);
 }
 
-function findLineMatches(
+function* findLineMatches(
   text: string,
   needle: string,
-  regex: RegExp | null,
-): Array<{ from: number; to: number }> {
-  const ranges: Array<{ from: number; to: number }> = [];
+  regex: RE2JS | null,
+): Generator<{ from: number; to: number }> {
   if (regex) {
-    regex.lastIndex = 0;
-    for (let match = regex.exec(text); match !== null; match = regex.exec(text)) {
-      ranges.push({ from: match.index, to: match.index + match[0].length });
-      if (match[0].length === 0) {
-        if (regex.lastIndex >= text.length) break;
-        regex.lastIndex++;
-      }
+    const matcher = regex.matcher(text);
+    let pos = 0;
+    while (pos <= text.length && matcher.find(pos)) {
+      const from = matcher.start();
+      const to = matcher.end();
+      yield { from, to };
+      pos = to > from ? to : to + 1;
     }
-    return ranges;
+    return;
   }
   const haystack = text.toLowerCase();
   for (let at = haystack.indexOf(needle); at !== -1; at = haystack.indexOf(needle, at + 1)) {
-    ranges.push({ from: at, to: at + needle.length });
+    yield { from: at, to: at + needle.length };
   }
-  return ranges;
 }
 
 export function searchProjectFiles(
@@ -148,12 +148,12 @@ export function searchProjectFiles(
   }
 
   const needle = query.toLowerCase();
-  const regex = useRegex ? new RegExp(query, "gi") : null;
+  const regex = useRegex ? RE2JS.compile(query, RE2JS.CASE_INSENSITIVE) : null;
   const globRe = options?.glob ? globToRegExp(options.glob) : null;
 
   let count = 0;
   for (const file of files.toSorted((a, b) => a.path.localeCompare(b.path))) {
-    if (globRe && !globRe.test(file.path)) continue;
+    if (globRe && !globRe.testExact(file.path)) continue;
     const lines = file.text.split("\n");
     const matches: ProjectSearchMatch[] = [];
     for (const [i, text] of lines.entries()) {

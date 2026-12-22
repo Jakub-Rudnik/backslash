@@ -757,10 +757,15 @@ describe("MCP tools, resources, and prompt flows", () => {
           },
         }),
       );
-      expect(searchText).toContain("chapters/ch1.tex:");
-      expect(searchText).toContain("2- First line.");
-      expect(searchText).toContain("3: Second line.");
-      expect(searchText).toContain("4: Third line.");
+      expect(searchText).toBe(
+        [
+          "chapters/ch1.tex:",
+          "  2- First line.",
+          "  3: Second line.",
+          "  4: Third line.",
+          "  5- Fourth line.",
+        ].join("\n"),
+      );
 
       const badRegex = await client.callTool({
         name: "search_project",
@@ -928,6 +933,29 @@ describe("MCP tools, resources, and prompt flows", () => {
       expect(
         logRes.contents[0] && "text" in logRes.contents[0] ? logRes.contents[0].text : "",
       ).toContain("Output written on output.pdf");
+
+      const bigLogLines = Array.from({ length: 40 }, (_, i) => `L${i + 1} ${"x".repeat(1200)}`);
+      nextCompileOutcome = async () => ({
+        status: "success",
+        log: bigLogLines.join("\n"),
+        errors: [],
+      });
+      await client.callTool({
+        name: "compile",
+        arguments: { project_id: latexProjectId },
+      });
+      const truncatedLog = callText(
+        await client.callTool({
+          name: "get_compile_result",
+          arguments: { project_id: latexProjectId, log: { offset: 1, limit: 40 } },
+        }),
+      );
+      expect(truncatedLog).toContain("... [log output truncated at 32KB]");
+      const headerMatch = /lines 1-(\d+)\/40/.exec(truncatedLog);
+      expect(headerMatch).not.toBeNull();
+      const reportedLast = Number(headerMatch![1]);
+      expect(truncatedLog).toContain(`\n${reportedLast}: L${reportedLast} `);
+      expect(truncatedLog).not.toContain(`\n${reportedLast + 1}: L${reportedLast + 1} `);
 
       nextCompileOutcome = async () => ({
         status: "error",
