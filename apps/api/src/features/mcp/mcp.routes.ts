@@ -65,7 +65,11 @@ export async function mcpRoutes(app: FastifyInstance, deps: McpRoutesOptions) {
         .header("WWW-Authenticate", "Bearer")
         .send({ error: "Invalid or missing access token" });
     }
-    const mcpDecision = await consumeRateLimit(deps.rateLimits, `user:${principal.user.id}`, "mcp");
+    const mcpDecision = await consumeRateLimit(
+      deps.rateLimits,
+      `mcp-ingress:${principal.user.id}`,
+      "mcp",
+    );
     if (!mcpDecision.allowed) {
       return reply
         .code(429)
