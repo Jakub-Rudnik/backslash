@@ -45,7 +45,7 @@ CMD ["node", "dist/index.mjs"]
 FROM node AS compiler
 ARG DEBIAN_FRONTEND=noninteractive
 RUN apt-get update \
-  && apt-get install -y --no-install-recommends bubblewrap latexmk lmodern poppler-utils \
+  && apt-get install -y --no-install-recommends bubblewrap cm-super latexmk lmodern poppler-utils \
     texlive-latex-recommended texlive-latex-extra texlive-fonts-recommended texlive-science texlive-lang-polish \
   && rm -rf /var/lib/apt/lists/*
 COPY --from=deps /app /app
