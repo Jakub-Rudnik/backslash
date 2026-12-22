@@ -19,6 +19,7 @@ import type { Quotas } from "../../lib/usage.ts";
 import type { CompileLogStore } from "../compile/compile.logs.ts";
 import type { CompileScheduler } from "../compile/compile.scheduler.ts";
 import { CompileInputError } from "../compile/compile.service.ts";
+import type { PdfInspectBackend } from "../compile/pdf.backend.ts";
 import { ProjectQuotaError } from "../projects/projects.service.ts";
 import type { McpPrincipal } from "./mcp.auth.ts";
 
@@ -28,6 +29,7 @@ export interface McpDeps {
   ops: OpsExecutor;
   scheduler: CompileScheduler;
   compileLogs: CompileLogStore;
+  pdf: PdfInspectBackend;
   rateLimits: RateLimitStore;
   quotas: Quotas;
   blobDir: string;
@@ -43,6 +45,7 @@ export interface ToolContext {
 
 export interface ToolResponse {
   text: string;
+  image?: { data: string; mimeType: string };
   isError?: boolean;
 }
 
@@ -76,9 +79,18 @@ export function errorResult(text: string): ToolResponse {
 }
 
 function toCallToolResult(response: ToolResponse): CallToolResult {
-  return response.isError
-    ? { isError: true, content: [{ type: "text", text: response.text }] }
-    : { content: [{ type: "text", text: response.text }] };
+  if (response.isError) {
+    return { isError: true, content: [{ type: "text", text: response.text }] };
+  }
+  if (response.image) {
+    return {
+      content: [
+        { type: "text", text: response.text },
+        { type: "image", data: response.image.data, mimeType: response.image.mimeType },
+      ],
+    };
+  }
+  return { content: [{ type: "text", text: response.text }] };
 }
 
 export function defineTool<S extends z.ZodRawShape>(spec: McpToolSpec<S>): McpTool {

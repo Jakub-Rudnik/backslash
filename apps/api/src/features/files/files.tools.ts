@@ -1,6 +1,6 @@
 import { getProjectType } from "@backslash/db";
 import { FilePath, ProjectId } from "@backslash/shared";
-import { isInFolder } from "@backslash/shared/doc";
+import { BuiltInStyle, isInFolder } from "@backslash/shared/doc";
 import { TextEdit } from "@backslash/shared/doc-ops";
 import { buildMarkdownOutline, buildOutline } from "@backslash/shared/outline";
 import { searchProjectFiles, type SearchableFile } from "@backslash/shared/search";
@@ -388,6 +388,43 @@ export const fileTools: McpTool[] = [
         ops: [{ op: "setMainFile", path }],
       });
       return textResult(`ok | mainFile: ${path}`);
+    },
+  }),
+
+  defineTool({
+    name: "set_markdown_style",
+    description:
+      "Set the built-in reader style and/or custom CSS style sheet for a Markdown project.",
+    scope: "files:write",
+    minRole: "editor",
+    annotations: { destructiveHint: false, idempotentHint: true },
+    inputSchema: {
+      project_id: ProjectId,
+      style: BuiltInStyle.describe("Built-in reader style").optional(),
+      style_sheet: FilePath.nullable()
+        .describe("Project .css file path, or null to clear")
+        .optional(),
+    },
+    async handler({ project_id: projectId, style, style_sheet }, { deps }) {
+      if (style === undefined && style_sheet === undefined) {
+        return errorResult("Provide at least one of style or style_sheet.");
+      }
+      const type = await getProjectType(deps.db, projectId);
+      if (!type) return errorResult("Project not found.");
+      await deps.ops(projectId, {
+        type,
+        ops: [
+          {
+            op: "setStyle",
+            ...(style !== undefined ? { style } : {}),
+            ...(style_sheet !== undefined ? { styleSheet: style_sheet } : {}),
+          },
+        ],
+      });
+      const parts = ["ok"];
+      if (style !== undefined) parts.push(`style:${style}`);
+      if (style_sheet !== undefined) parts.push(`style_sheet:${style_sheet ?? "none"}`);
+      return textResult(parts.join(" | "));
     },
   }),
 ];
