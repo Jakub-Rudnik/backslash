@@ -7,7 +7,7 @@ import {
   completionKeymap,
 } from "@codemirror/autocomplete";
 import { defaultKeymap, indentWithTab, selectAll } from "@codemirror/commands";
-import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
+import { markdownLanguage } from "@codemirror/lang-markdown";
 import {
   bracketMatching,
   defaultHighlightStyle,
@@ -43,7 +43,6 @@ import {
   UndoIcon,
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
-import { latex, latexLanguage } from "codemirror-lang-latex";
 import { tags } from "@lezer/highlight";
 import { yCollab, ySyncAnnotation, yUndoManagerKeymap } from "y-codemirror.next";
 import * as Y from "yjs";
@@ -54,14 +53,13 @@ import {
   DropdownMenuShortcut,
 } from "@/components/ui/dropdown-menu";
 import { useMediaQuery } from "@/hooks/use-media-query";
-import { fileCompletionSource, openInInsertedPathArgument } from "./file-completion";
+import { resolveLanguage, type FileList } from "./code-language";
 import { imageTargetType } from "./insert-image";
 import {
   imageDropAttribute,
   imageInsertExtension,
   type ImageInsertHost,
 } from "./insert-image-extension";
-import { insertLink, toggleBold, toggleItalic } from "./markdown-format";
 import { insertNewline } from "./newline";
 import type { UploadTarget } from "@/features/files/upload";
 import type { TabPosition } from "./tabs";
@@ -471,35 +469,6 @@ function ownsCursor(awareness: LatexEditorProps["awareness"], ytext: Y.Text) {
   return anchor?.type === ytext;
 }
 
-const LATEX_EXTENSIONS = /\.(tex|sty|cls|ltx|dtx|bbx|cbx)$/;
-const MARKDOWN_EXTENSION = /\.md$/;
-
-const markdownFormatting = Prec.high(
-  keymap.of([
-    { key: "Mod-b", run: toggleBold },
-    { key: "Mod-i", run: toggleItalic },
-    { key: "Mod-k", run: insertLink },
-  ]),
-);
-
-type FileList = { paths: readonly string[]; current: string };
-
-function languageFor(files: FileList) {
-  if (MARKDOWN_EXTENSION.test(files.current)) {
-    return [markdown({ base: markdownLanguage, addKeymap: false }), markdownFormatting];
-  }
-  if (!LATEX_EXTENSIONS.test(files.current)) return [];
-  const source = fileCompletionSource(
-    () => files.paths,
-    () => files.current,
-  );
-  return [
-    latex({ enableAutocomplete: false }),
-    latexLanguage.data.of({ autocomplete: source }),
-    openInInsertedPathArgument,
-  ];
-}
-
 export function LatexEditor({
   ytext,
   path,
@@ -565,7 +534,7 @@ export function LatexEditor({
         selection: initialSelection(positionRef.current, doc.length),
         extensions: [
           setup,
-          languageCompartment.current.of(languageFor(fileListRef.current)),
+          languageCompartment.current.of([]),
           imageDropCompartment.current.of(
             imageDropAttribute(
               !readOnlyRef.current &&
@@ -653,10 +622,27 @@ export function LatexEditor({
 
   useEffect(() => {
     fileListRef.current.current = path;
-    viewRef.current?.dispatch({
-      effects: languageCompartment.current.reconfigure(languageFor(fileListRef.current)),
+    const view = viewRef.current;
+    if (!view) return;
+    const resolved = resolveLanguage(fileListRef.current);
+    view.dispatch({
+      effects: languageCompartment.current.reconfigure(resolved.initial),
     });
-  }, [path]);
+    if (!resolved.load) return;
+    let cancelled = false;
+    void resolved
+      .load()
+      .then((support) => {
+        if (cancelled || viewRef.current !== view) return;
+        view.dispatch({
+          effects: languageCompartment.current.reconfigure(support),
+        });
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [path, ytext, awareness]);
 
   useEffect(() => {
     const view = viewRef.current;

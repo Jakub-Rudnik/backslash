@@ -16,6 +16,7 @@
     "@codemirror/commands": "catalog:",
     "@codemirror/lang-markdown": "catalog:",
     "@codemirror/language": "catalog:",
+    "@codemirror/language-data": "catalog:",
     "@codemirror/lint": "catalog:",
     "@codemirror/search": "catalog:",
     "@codemirror/state": "catalog:",

@@ -81,8 +81,12 @@ function isStyleSheetFile(path: string) {
   return path.endsWith(".css");
 }
 
+function basename(path: string) {
+  return path.slice(path.lastIndexOf("/") + 1);
+}
+
 function extension(path: string) {
-  const name = path.slice(path.lastIndexOf("/") + 1);
+  const name = basename(path);
   const dot = name.lastIndexOf(".");
   return dot > 0 ? name.slice(dot + 1).toLowerCase() : "";
 }
@@ -90,11 +94,103 @@ function extension(path: string) {
 const TEXT_EXTENSIONS = new Set([
   ...["tex", "ltx", "sty", "cls", "clo", "dtx", "ins", "def", "cfg", "fd"],
   ...["bib", "bst", "bbx", "cbx", "lbx", "dbx"],
-  ...["txt", "md", "css", "csv", "tsv", "dat", "tikz", "pgf", "lua", "asy", "gnuplot"],
+  ...[
+    "txt",
+    "md",
+    "markdown",
+    "mkd",
+    "css",
+    "csv",
+    "tsv",
+    "dat",
+    "tikz",
+    "pgf",
+    "lua",
+    "asy",
+    "gnuplot",
+  ],
+  ...["py", "js", "mjs", "cjs", "ts", "tsx", "jsx", "mts", "cts"],
+  ...["c", "h", "cpp", "hpp", "cc", "hh", "cxx", "hxx", "cs", "mm"],
+  ...["java", "kt", "kts", "go", "rs", "rb", "php", "swift", "dart", "scala", "groovy", "gradle"],
+  ...["sh", "bash", "zsh", "fish", "ps1", "bat", "cmd"],
+  ...[
+    "sql",
+    "json",
+    "jsonc",
+    "json5",
+    "jsonl",
+    "ndjson",
+    "yaml",
+    "yml",
+    "toml",
+    "xml",
+    "html",
+    "htm",
+  ],
+  ...["scss", "sass", "less", "vue", "svelte"],
+  ...[
+    "r",
+    "m",
+    "hs",
+    "ex",
+    "exs",
+    "erl",
+    "clj",
+    "cljs",
+    "cljc",
+    "ml",
+    "mli",
+    "fs",
+    "pl",
+    "pm",
+    "jl",
+  ],
+  ...["f", "for", "f77", "f90", "f95", "vhdl", "vhd", "v", "sv", "svh", "asm", "s"],
+  ...[
+    "cmake",
+    "mk",
+    "dockerfile",
+    "ini",
+    "conf",
+    "properties",
+    "graphql",
+    "gql",
+    "proto",
+    "nix",
+    "zig",
+  ],
+  ...["diff", "patch", "log", "texinfo", "rst", "org", "adoc"],
+]);
+
+const TEXT_FILENAMES = new Set([
+  "makefile",
+  "gnumakefile",
+  "dockerfile",
+  "containerfile",
+  "gemfile",
+  "rakefile",
+  "jenkinsfile",
+  "vagrantfile",
+  "justfile",
+  "procfile",
+  "brewfile",
+  "pkgbuild",
+  "latexmkrc",
+  "license",
+  "readme",
+  "changelog",
+  "authors",
+  "copying",
+  "notice",
+  "codeowners",
+  "gitignore",
+  "gitattributes",
+  "editorconfig",
+  "dockerignore",
 ]);
 
 function isTextPath(path: string) {
-  return TEXT_EXTENSIONS.has(extension(path));
+  return TEXT_EXTENSIONS.has(extension(path)) || TEXT_FILENAMES.has(basename(path).toLowerCase());
 }
 
 function sanitizeSegment(name: string) {

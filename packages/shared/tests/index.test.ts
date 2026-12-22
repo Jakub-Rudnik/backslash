@@ -138,11 +138,46 @@ test("shortens long paths to valid ones", () => {
   expect(sanitizePath(`${"a".repeat(254)}/b.tex`)).toBe("b.tex");
 });
 
-test("text vs binary by extension", () => {
-  expect(isTextPath("main.tex")).toBe(true);
-  expect(isTextPath("refs.BIB")).toBe(true);
-  expect(isTextPath("fig.png")).toBe(false);
-  expect(isTextPath("Makefile")).toBe(false);
+test("text vs binary by path", () => {
+  for (const text of [
+    "main.tex",
+    "refs.BIB",
+    "notes.md",
+    "script.py",
+    "src/app.tsx",
+    "src/APP.TS",
+    "lib/math.cpp",
+    "include/math.hpp",
+    "cmd/main.go",
+    "src/lib.rs",
+    "config/settings.jsonc",
+    "deploy/compose.yml",
+    "Cargo.toml",
+    "scripts/run.zsh",
+    "query.sql",
+    "styles/theme.scss",
+    "changes.diff",
+    "Makefile",
+    "build/makefile",
+    "Dockerfile",
+    "docker/dockerfile",
+    "CMakeLists.txt",
+    "Gemfile",
+    "LICENSE",
+  ]) {
+    expect(isTextPath(text), text).toBe(true);
+  }
+  for (const binary of [
+    "fig.png",
+    "paper.pdf",
+    "archive.zip",
+    "font.woff2",
+    "diagram.svg",
+    "a.out",
+    "binary",
+  ]) {
+    expect(isTextPath(binary), binary).toBe(false);
+  }
 });
 
 test("access token schemas validate scopes, projectIds, and expiry", () => {
