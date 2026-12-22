@@ -1,21 +1,36 @@
+import type { DocFile } from "@backslash/shared/doc";
 import { WebSocketStatus } from "@hocuspocus/provider";
 import { cn } from "cn";
+import type * as Y from "yjs";
 import { Avatar } from "@/components/avatar";
+import {
+  resolvePeerLocation,
+  selectPeers,
+  type PeerLocation,
+} from "@/features/editor/peer-location";
 import type { Peer } from "@/features/editor/use-collab";
 import type { CollabUser } from "@/lib/user";
 
-type CollabStatusProps = {
+interface CollabStatusProps {
   status: WebSocketStatus;
   me: CollabUser;
   peers: Peer[];
-};
+  doc: Y.Doc | null;
+  files: readonly DocFile[];
+  onJump: (location: PeerLocation) => void;
+}
 
 const MAX_AVATARS = 5;
 
-export function CollabStatus({ status, me, peers: all }: CollabStatusProps) {
-  const peers = all.filter(
-    (p, i) => p.user.id !== me.id && all.findIndex((q) => q.user.id === p.user.id) === i,
-  );
+function peerTitle(name: string, compiling: boolean, location: PeerLocation | null) {
+  const base = compiling ? `${name} (compiling…)` : name;
+  if (!location) return base;
+  const target = location.line !== null ? `${location.path}:${location.line}` : location.path;
+  return `${base} — ${target} (click to jump)`;
+}
+
+export function CollabStatus({ status, me, peers: all, doc, files, onJump }: CollabStatusProps) {
+  const peers = selectPeers(all, me.id, doc, files);
   const label =
     status === WebSocketStatus.Connected
       ? "Connected"
@@ -26,23 +41,49 @@ export function CollabStatus({ status, me, peers: all }: CollabStatusProps) {
   return (
     <div className="flex items-center gap-2">
       <div className="flex items-center -space-x-1.5">
-        {peers.slice(0, MAX_AVATARS).map(({ clientId, user, compiling }) => (
-          <Avatar
-            key={clientId}
-            name={user.name}
-            color={user.color}
-            title={compiling ? `${user.name} (compiling…)` : user.name}
-            className={cn(
-              "size-7 border-2 border-background text-[11px]",
-              compiling && "animate-pulse",
-            )}
-          />
-        ))}
+        {peers.slice(0, MAX_AVATARS).map(({ peer, compiling, location }) => {
+          const title = peerTitle(peer.user.name, compiling, location);
+          const avatarClass = cn(
+            "size-7 border-2 border-background text-[11px]",
+            compiling && "animate-pulse",
+          );
+          if (!location) {
+            return (
+              <Avatar
+                key={peer.user.id}
+                name={peer.user.name}
+                color={peer.user.color}
+                title={title}
+                className={avatarClass}
+              />
+            );
+          }
+          return (
+            <button
+              key={peer.user.id}
+              type="button"
+              title={title}
+              aria-label={title}
+              onClick={() => {
+                const current = doc ? resolvePeerLocation(peer, doc, files) : null;
+                if (current) onJump(current);
+              }}
+              className="relative cursor-pointer rounded-full outline-none transition-transform hover:z-10 hover:scale-110 hover:ring-2 hover:ring-ring/60 focus-visible:z-10 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background active:scale-95"
+            >
+              <Avatar
+                aria-hidden
+                name={peer.user.name}
+                color={peer.user.color}
+                className={avatarClass}
+              />
+            </button>
+          );
+        })}
         {peers.length > MAX_AVATARS && (
           <span
             title={peers
               .slice(MAX_AVATARS)
-              .map((p) => p.user.name)
+              .map((p) => p.peer.user.name)
               .join(", ")}
             className="flex size-7 items-center justify-center rounded-full border-2 border-background bg-muted text-[11px] font-semibold"
           >
