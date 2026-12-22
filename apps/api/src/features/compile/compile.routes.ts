@@ -1,4 +1,5 @@
 import { getProjectType, projects, type Db } from "@backslash/db";
+import type { RateLimitStore } from "@backslash/db/auth";
 import { BlobHash, type CompileStarted } from "@backslash/shared";
 import { eq } from "drizzle-orm";
 import type { FastifyInstance } from "fastify";
@@ -7,24 +8,13 @@ import { stat } from "node:fs/promises";
 import * as z from "zod";
 import { requireProject } from "../../lib/access.ts";
 import { rateLimit } from "../../lib/rate-limit.ts";
-import type { RateLimitStore } from "@backslash/db/auth";
-import type { CompileBackend } from "./compile.backend.ts";
 import { blobExists, blobPath } from "../blobs/blob.store.ts";
 import { parseByteRange } from "./byte-range.ts";
-import { compileScheduler } from "./compile.scheduler.ts";
-import {
-  buildCompileRequest,
-  nextCompileSeq,
-  recordCompile,
-  saveBuild,
-} from "./compile.service.ts";
-import type { BuildPublisher, SnapshotSource } from "./collab.client.ts";
+import type { CompileScheduler } from "./compile.scheduler.ts";
 
 export type CompileRoutesOptions = {
   db: Db;
-  backend: CompileBackend;
-  snapshots: SnapshotSource;
-  publish: BuildPublisher;
+  scheduler: CompileScheduler;
   blobDir: string;
   limits: RateLimitStore;
 };
@@ -33,22 +23,8 @@ const PdfParams = z.object({ hash: BlobHash });
 
 export async function compileRoutes(
   app: FastifyInstance,
-  { db, backend, snapshots, publish, blobDir, limits }: CompileRoutesOptions,
+  { db, scheduler, blobDir, limits }: CompileRoutesOptions,
 ) {
-  const scheduler = compileScheduler({
-    nextSeq: (projectId) => nextCompileSeq(db, projectId),
-    prepare: (projectId) => buildCompileRequest(db, snapshots, blobDir, projectId),
-    backend,
-    saveBuild: (projectId, jobId) =>
-      saveBuild(db, blobDir, projectId, {
-        pdf: backend.outputPath(jobId, "output.pdf"),
-        synctex: backend.outputPath(jobId, "output.synctex.gz"),
-      }),
-    publish,
-    record: (compile) => recordCompile(db, compile),
-    log: app.log,
-  });
-
   app.post("/projects/:id/compile", async (req, reply) => {
     const access = await requireProject(db, req, reply, "viewer");
     if (!access) return reply;

@@ -1,5 +1,5 @@
+import { buildMarkdownOutline, buildOutline } from "@backslash/shared/outline";
 import { expect, test } from "vite-plus/test";
-import { buildMarkdownOutline, buildOutline } from "@/features/outline/outline";
 
 const project = (files: Record<string, string>) => (path: string) => files[path] ?? null;
 
