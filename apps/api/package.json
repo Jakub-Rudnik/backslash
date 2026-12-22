@@ -33,6 +33,7 @@
   "dependencies": {
     "@backslash/db": "workspace:*",
     "@backslash/shared": "workspace:*",
+    "@modelcontextprotocol/sdk": "catalog:",
     "bullmq": "catalog:",
     "drizzle-orm": "catalog:",
     "fastify": "catalog:",

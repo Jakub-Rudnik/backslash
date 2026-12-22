@@ -1,11 +1,11 @@
 import { listFiles } from "@backslash/shared/doc";
+import { MAX_MATCHES, searchFiles, type SearchMatch } from "@backslash/shared/search";
 import { Search01Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { Badge } from "@/components/ui/badge";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group";
 import type { CollabSession } from "@/features/editor/use-collab";
 import { useDocValue } from "@/features/editor/use-doc-value";
-import { MAX_MATCHES, searchFiles, type SearchMatch } from "@/features/search/search";
 
 const CONTEXT_CHARS = 24;
 
