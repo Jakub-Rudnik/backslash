@@ -4,7 +4,9 @@ import {
   createBlobFile,
   createFile,
   createFolder,
+  getBuiltInStyle,
   getMainFile,
+  getStyleSheet,
   listFiles,
   listFolders,
   type DocFile,
@@ -390,4 +392,53 @@ test("DocOpsRequest schema validates batches and rejects empty or malformed ops"
       ops: [{ op: "editText", path: "../evil.tex", edits: [{ old_string: "a", new_string: "b" }] }],
     }).success,
   ).toBe(false);
+});
+
+test("putBlob creates and replaces uploaded files while rejecting text-file overwrites", () => {
+  const doc = new Y.Doc();
+  createFile(doc, "main.tex", "hello");
+  const hashA = "a".repeat(64);
+  const hashB = "b".repeat(64);
+
+  applyOps(doc, "latex", [{ op: "putBlob", path: "img/plot.png", hash: hashA, size: 120 }]);
+  const first = listFiles(doc).find((f) => f.path === "img/plot.png");
+  expect(first).toMatchObject({ kind: "blob", hash: hashA, size: 120 });
+
+  applyOps(doc, "latex", [{ op: "putBlob", path: "img/plot.png", hash: hashB, size: 240 }]);
+  const replaced = listFiles(doc).find((f) => f.path === "img/plot.png");
+  expect(replaced).toMatchObject({ kind: "blob", hash: hashB, size: 240 });
+
+  expectDocOpError(
+    () => applyOps(doc, "latex", [{ op: "putBlob", path: "main.tex", hash: hashA, size: 10 }]),
+    "conflict",
+  );
+});
+
+test("setStyle updates built-in style and style sheet on Markdown projects only", () => {
+  const doc = new Y.Doc();
+  createFile(doc, "README.md", "# Hi");
+  createFile(doc, "theme.css", "body { color: red; }");
+  createBlobFile(doc, "bad.css", "c".repeat(64), 4);
+
+  expectDocOpError(() => applyOps(doc, "latex", [{ op: "setStyle", style: "serif" }]), "invalid");
+  expectDocOpError(
+    () => applyOps(doc, "markdown", [{ op: "setStyle", styleSheet: "README.md" }]),
+    "invalid",
+  );
+  expectDocOpError(
+    () => applyOps(doc, "markdown", [{ op: "setStyle", styleSheet: "missing.css" }]),
+    "not_found",
+  );
+  expectDocOpError(
+    () => applyOps(doc, "markdown", [{ op: "setStyle", styleSheet: "bad.css" }]),
+    "not_text",
+  );
+
+  applyOps(doc, "markdown", [{ op: "setStyle", style: "serif", styleSheet: "theme.css" }]);
+  expect(getBuiltInStyle(doc)).toBe("serif");
+  expect(getStyleSheet(doc)?.path).toBe("theme.css");
+
+  applyOps(doc, "markdown", [{ op: "setStyle", styleSheet: null }]);
+  expect(getBuiltInStyle(doc)).toBe("serif");
+  expect(getStyleSheet(doc)).toBeNull();
 });
