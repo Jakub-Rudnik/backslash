@@ -136,7 +136,178 @@ const appTheme = EditorView.theme({
   },
   "&.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground, .cm-selectionBackground, .cm-content ::selection":
     { backgroundColor: "color-mix(in oklch, var(--ring) 35%, transparent)" },
-  ".cm-panels": { backgroundColor: "var(--muted)", color: "var(--foreground)" },
+  ".cm-panels": {
+    color: "var(--foreground)",
+    fontFamily: "var(--font-sans)",
+    fontSize: "0.8125rem",
+    lineHeight: "1.4",
+  },
+  ".cm-panels-top": {
+    borderBottom: "1px solid var(--border)",
+  },
+  ".cm-panels-bottom": {
+    borderTop: "1px solid var(--border)",
+  },
+  ".cm-panel.cm-search": {
+    display: "flex",
+    flexWrap: "wrap",
+    alignItems: "center",
+    gap: "0.375rem",
+    padding: "0.5rem 2.75rem 0.5rem 0.625rem",
+    position: "relative",
+    "& input, & button, & label": {
+      margin: "0",
+    },
+    "& .cm-textfield": {
+      flex: "0 1 13rem",
+      width: "13rem",
+      minWidth: "0",
+      maxWidth: "100%",
+    },
+    "& br": {
+      flexBasis: "100%",
+      height: "0",
+      margin: "-0.1875rem 0",
+      overflow: "hidden",
+      fontSize: "0",
+      lineHeight: "0",
+    },
+    "& label": {
+      display: "inline-flex",
+      alignItems: "center",
+      gap: "0.375rem",
+      height: "1.75rem",
+      padding: "0 0.25rem",
+      fontSize: "0.75rem",
+      color: "var(--muted-foreground)",
+      whiteSpace: "nowrap",
+      cursor: "pointer",
+      userSelect: "none",
+      transition: "color 150ms",
+      "&:hover": {
+        color: "var(--foreground)",
+      },
+      "&:has(input:checked)": {
+        color: "var(--foreground)",
+      },
+    },
+    "& input[type=checkbox]": {
+      margin: "0",
+      width: "0.875rem",
+      height: "0.875rem",
+      accentColor: "var(--primary)",
+      cursor: "pointer",
+      borderRadius: "var(--radius-sm)",
+      "&:focus-visible": {
+        outline: "2px solid color-mix(in oklch, var(--ring) 60%, transparent)",
+        outlineOffset: "2px",
+      },
+    },
+  },
+  ".cm-dialog": {
+    padding: "0.5rem 2.75rem 0.5rem 0.625rem",
+    position: "relative",
+    "& form": {
+      display: "flex",
+      flexWrap: "wrap",
+      alignItems: "center",
+      gap: "0.375rem",
+    },
+    "& label": {
+      display: "inline-flex",
+      alignItems: "center",
+      gap: "0.5rem",
+      fontSize: "0.75rem",
+      color: "var(--muted-foreground)",
+    },
+  },
+  ".cm-panel.cm-search button[name=close], .cm-dialog .cm-dialog-close": {
+    position: "absolute",
+    top: "0.5rem",
+    right: "0.5rem",
+    display: "inline-flex",
+    alignItems: "center",
+    justifyContent: "center",
+    width: "1.75rem",
+    height: "1.75rem",
+    padding: "0",
+    margin: "0",
+    fontSize: "1.125rem",
+    lineHeight: "1",
+    color: "var(--muted-foreground)",
+    backgroundColor: "transparent",
+    border: "1px solid transparent",
+    borderRadius: "var(--radius-md)",
+    cursor: "pointer",
+    outline: "none",
+    transition: "color 150ms, background-color 150ms, border-color 150ms, box-shadow 150ms",
+    "&:hover": {
+      color: "var(--foreground)",
+      backgroundColor: "color-mix(in oklch, var(--foreground) 8%, transparent)",
+    },
+    "&:active": {
+      backgroundColor: "color-mix(in oklch, var(--foreground) 12%, transparent)",
+    },
+    "&:focus-visible": {
+      color: "var(--foreground)",
+      borderColor: "var(--ring)",
+      boxShadow: "0 0 0 3px color-mix(in oklch, var(--ring) 30%, transparent)",
+    },
+  },
+  ".cm-textfield": {
+    boxSizing: "border-box",
+    height: "1.75rem",
+    padding: "0 0.625rem",
+    fontSize: "0.8125rem",
+    lineHeight: "1.25rem",
+    color: "var(--foreground)",
+    backgroundColor: "var(--background)",
+    border: "1px solid var(--input)",
+    borderRadius: "var(--radius-md)",
+    outline: "none",
+    transition: "color 150ms, border-color 150ms, box-shadow 150ms, background-color 150ms",
+    "&::placeholder": {
+      color: "var(--muted-foreground)",
+    },
+    "&:focus": {
+      borderColor: "var(--ring)",
+      boxShadow: "0 0 0 3px color-mix(in oklch, var(--ring) 30%, transparent)",
+    },
+  },
+  ".cm-button": {
+    boxSizing: "border-box",
+    display: "inline-flex",
+    alignItems: "center",
+    justifyContent: "center",
+    height: "1.75rem",
+    padding: "0 0.625rem",
+    fontSize: "0.75rem",
+    fontWeight: "500",
+    lineHeight: "1",
+    whiteSpace: "nowrap",
+    color: "var(--foreground)",
+    backgroundImage: "none",
+    border: "1px solid var(--border)",
+    borderRadius: "var(--radius-md)",
+    cursor: "pointer",
+    userSelect: "none",
+    outline: "none",
+    transition: "color 150ms, border-color 150ms, box-shadow 150ms, background-color 150ms",
+    "&:hover": {
+      backgroundImage: "none",
+    },
+    "&:active": {
+      backgroundImage: "none",
+      transform: "translateY(1px)",
+    },
+    "&:focus-visible": {
+      borderColor: "var(--ring)",
+      boxShadow: "0 0 0 3px color-mix(in oklch, var(--ring) 30%, transparent)",
+    },
+  },
+  ".cm-searchMatch": {
+    borderRadius: "2px",
+  },
   ".cm-completionIcon-file::after": {
     content: "''",
     display: "inline-block",
@@ -181,14 +352,65 @@ const markdownDarkHighlightStyle = HighlightStyle.define(
   { scope: markdownLanguage },
 );
 
+const lightTheme = EditorView.theme({
+  ".cm-panels": {
+    backgroundColor: "var(--muted)",
+  },
+  ".cm-button": {
+    backgroundColor: "var(--background)",
+    "&:hover": {
+      backgroundColor: "color-mix(in oklch, var(--background), var(--foreground) 5%)",
+    },
+    "&:active": {
+      backgroundColor: "color-mix(in oklch, var(--background), var(--foreground) 9%)",
+    },
+  },
+  ".cm-searchMatch": {
+    backgroundColor: "oklch(0.88 0.14 90 / 45%)",
+  },
+  ".cm-searchMatch-selected": {
+    backgroundColor: "oklch(0.78 0.17 65 / 55%)",
+    outline: "1px solid oklch(0.65 0.18 55 / 70%)",
+  },
+});
+
+const darkTheme = EditorView.theme(
+  {
+    ".cm-panels": {
+      backgroundColor: "color-mix(in oklch, var(--muted) 40%, var(--background))",
+    },
+    ".cm-button": {
+      backgroundColor: "transparent",
+      "&:hover": {
+        backgroundColor: "color-mix(in oklch, var(--input) 35%, transparent)",
+      },
+      "&:active": {
+        backgroundColor: "color-mix(in oklch, var(--input) 55%, transparent)",
+      },
+    },
+    ".cm-searchMatch": {
+      backgroundColor: "oklch(0.8 0.14 85 / 26%)",
+    },
+    ".cm-searchMatch-selected": {
+      backgroundColor: "oklch(0.76 0.16 60 / 42%)",
+      outline: "1px solid oklch(0.8 0.16 65 / 75%)",
+    },
+  },
+  { dark: true },
+);
+
 function themeExtensions(dark: boolean) {
   return dark
     ? [
-        EditorView.theme({}, { dark: true }),
+        darkTheme,
         syntaxHighlighting(oneDarkHighlightStyle),
         syntaxHighlighting(markdownDarkHighlightStyle),
       ]
-    : [syntaxHighlighting(markdownLightHighlightStyle), syntaxHighlighting(defaultHighlightStyle)];
+    : [
+        lightTheme,
+        syntaxHighlighting(markdownLightHighlightStyle),
+        syntaxHighlighting(defaultHighlightStyle),
+      ];
 }
 
 function lineWrapExtension(on: boolean) {
