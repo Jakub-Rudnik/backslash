@@ -2,11 +2,7 @@ import type { ProjectType } from "@backslash/shared";
 import { getMainFile, listFiles } from "@backslash/shared/doc";
 import type { CollabSession } from "@/features/editor/use-collab";
 import { useDocValue } from "@/features/editor/use-doc-value";
-import {
-  buildMarkdownOutline,
-  buildOutline,
-  type OutlineHeading,
-} from "@/features/outline/outline";
+import { buildMarkdownOutline, buildOutline, type OutlineHeading } from "@backslash/shared/outline";
 import { readerFile } from "@/features/reader/reader-file";
 
 export interface OutlineEntry extends OutlineHeading {

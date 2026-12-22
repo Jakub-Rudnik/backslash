@@ -8,7 +8,7 @@ import * as Y from "yjs";
 import { MB } from "../../lib/usage.ts";
 import { lockBlob } from "../blobs/blob.gc.ts";
 import { blobExists, BlobTooLargeError, storeBlob } from "../blobs/blob.store.ts";
-import type { SnapshotSource } from "./collab.client.ts";
+import type { SnapshotSource } from "../../lib/collab.client.ts";
 import type { CompileRecord } from "./compile.scheduler.ts";
 
 export class CompileInputError extends Error {}

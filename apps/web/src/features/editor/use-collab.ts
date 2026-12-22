@@ -2,6 +2,7 @@ import { HocuspocusProvider, WebSocketStatus } from "@hocuspocus/provider";
 import { useCallback, useEffect, useEffectEvent, useRef, useState } from "react";
 import * as Y from "yjs";
 import * as z from "zod";
+import { PeerCursor } from "@/features/editor/peer-location";
 import { CollabUser, identityFor, resolveColorClash } from "@/lib/user";
 
 const COLLAB_URL = `${window.location.protocol === "https:" ? "wss" : "ws"}://${window.location.host}/collab`;
@@ -16,6 +17,7 @@ export type Peer = {
   user: CollabUser;
   compiling: boolean;
   fileId: string | null;
+  cursor: PeerCursor | null;
 };
 
 const PeerState = z.object({
@@ -24,6 +26,7 @@ const PeerState = z.object({
   joinedAt: z.number().catch(0),
   compiling: z.boolean().catch(false),
   fileId: z.string().nullable().catch(null),
+  cursor: PeerCursor.nullable().catch(null),
 });
 
 export function useCollab(projectId: string, account: { id: string; name: string }) {

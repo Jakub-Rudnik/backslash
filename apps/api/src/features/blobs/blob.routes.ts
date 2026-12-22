@@ -1,16 +1,15 @@
 import { BlobHash, MAX_BLOB_SIZE, type UploadedBlob } from "@backslash/shared";
-import { projectBlobs, projects, type Db, type Executor } from "@backslash/db";
+import { projectBlobs, type Db } from "@backslash/db";
 import type { RateLimitStore } from "@backslash/db/auth";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import type { FastifyInstance } from "fastify";
 import { createReadStream } from "node:fs";
-import { rm } from "node:fs/promises";
 import { Readable } from "node:stream";
 import * as z from "zod";
 import { requireProject } from "../../lib/access.ts";
 import { rateLimit } from "../../lib/rate-limit.ts";
-import { MB, quotasOf, storageUsedBy, type Quotas } from "../../lib/usage.ts";
-import { isReferenced, lockBlob } from "./blob.gc.ts";
+import { MB, type Quotas } from "../../lib/usage.ts";
+import { registerBlob } from "./blob.service.ts";
 import { blobExists, blobPath, BlobTooLargeError, storeBlob } from "./blob.store.ts";
 
 export type BlobRoutesOptions = {
@@ -21,54 +20,6 @@ export type BlobRoutesOptions = {
 };
 
 const BlobParams = z.object({ hash: BlobHash });
-
-async function ownerHasBlob(db: Executor, ownerId: string, hash: string) {
-  const [row] = await db
-    .select({ hash: projectBlobs.hash })
-    .from(projectBlobs)
-    .innerJoin(projects, eq(projects.id, projectBlobs.projectId))
-    .where(and(eq(projects.ownerId, ownerId), eq(projectBlobs.hash, hash)))
-    .limit(1);
-  return !!row;
-}
-
-type Registration = { status: "registered" | "gone" } | { status: "over-quota"; limit: number };
-
-async function register(
-  db: Db,
-  dir: string,
-  projectId: string,
-  blob: UploadedBlob,
-  quotas: Quotas,
-): Promise<Registration> {
-  return db.transaction(async (tx) => {
-    await lockBlob(tx, blob.hash);
-    if (!(await blobExists(dir, blob.hash))) return { status: "gone" };
-
-    const [project] = await tx
-      .select({ ownerId: projects.ownerId })
-      .from(projects)
-      .where(eq(projects.id, projectId));
-    if (project && !(await ownerHasBlob(tx, project.ownerId, blob.hash))) {
-      const { storagePerUser } = await quotasOf(tx, project.ownerId, quotas);
-      const free = storagePerUser - (await storageUsedBy(tx, project.ownerId));
-      if (blob.size > free) {
-        if (!(await isReferenced(tx, blob.hash)))
-          await rm(blobPath(dir, blob.hash), { force: true });
-        return { status: "over-quota", limit: storagePerUser };
-      }
-    }
-
-    await tx
-      .insert(projectBlobs)
-      .values({ projectId, hash: blob.hash, size: blob.size })
-      .onConflictDoUpdate({
-        target: [projectBlobs.projectId, projectBlobs.hash],
-        set: { registeredAt: sql`now()` },
-      });
-    return { status: "registered" };
-  });
-}
 
 export async function blobRoutes(
   app: FastifyInstance,
@@ -100,7 +51,7 @@ export async function blobRoutes(
       throw err;
     }
 
-    const registration = await register(db, dir, access.projectId, blob, quotas);
+    const registration = await registerBlob(db, dir, access.projectId, blob, quotas);
     if (registration.status === "over-quota") {
       const limit = Math.round(registration.limit / MB);
       return reply.code(413).send({ error: `The project owner's storage is full (${limit} MB)` });

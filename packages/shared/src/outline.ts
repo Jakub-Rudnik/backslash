@@ -1,9 +1,20 @@
-import { markdownHeadings } from "@/features/reader/render-markdown";
+import type { Root as MdastRoot } from "mdast";
+import { toString } from "mdast-util-to-string";
+import remarkGfm from "remark-gfm";
+import remarkParse from "remark-parse";
+import { unified } from "unified";
+import { visit } from "unist-util-visit";
 
 export interface OutlineHeading {
   level: number;
   title: string;
   path: string;
+  line: number;
+}
+
+export interface MarkdownHeading {
+  level: number;
+  title: string;
   line: number;
 }
 
@@ -17,7 +28,9 @@ const LEVELS: Record<string, number> = {
 
 const COMMAND = /\\(part|chapter|section|subsection|subsubsection|input|include)\b\*?\s*/g;
 
-function groupEnd(text: string, start: number, open: string, close: string) {
+const markdownProcessor = unified().use(remarkParse).use(remarkGfm);
+
+function groupEnd(text: string, start: number, open: string, close: string): number {
   let depth = 0;
   for (let i = start; i < text.length; i++) {
     if (text[i] === "\\") i++;
@@ -27,7 +40,7 @@ function groupEnd(text: string, start: number, open: string, close: string) {
   return -1;
 }
 
-function withoutComments(text: string) {
+function withoutComments(text: string): string {
   let out = "";
   let comment = false;
   for (let i = 0; i < text.length; i++) {
@@ -43,7 +56,7 @@ function withoutComments(text: string) {
   return out;
 }
 
-function includedPath(name: string, readFile: (path: string) => string | null) {
+function includedPath(name: string, readFile: (path: string) => string | null): string {
   const path = name.trim().replace(/^\.\//, "");
   return readFile(path) === null ? `${path}.tex` : path;
 }
@@ -54,32 +67,54 @@ export function buildOutline(
 ): OutlineHeading[] {
   const headings: OutlineHeading[] = [];
   const visited = new Set<string>();
-  const visit = (path: string) => {
+  const visitFile = (path: string) => {
     const raw = visited.has(path) ? null : readFile(path);
     if (raw === null) return;
     visited.add(path);
     const text = withoutComments(raw);
     for (const match of text.matchAll(COMMAND)) {
+      const cmd = match[1];
+      if (!cmd) continue;
       let at = match.index + match[0].length;
       if (text[at] === "[") at = groupEnd(text, at, "[", "]");
       if (at < 0 || text[at] !== "{") continue;
       const end = groupEnd(text, at, "{", "}");
       if (end < 0) continue;
       const arg = text.slice(at + 1, end - 1);
-      if (match[1] === "input" || match[1] === "include") {
-        visit(includedPath(arg, readFile));
+      if (cmd === "input" || cmd === "include") {
+        visitFile(includedPath(arg, readFile));
         continue;
       }
+      const level = LEVELS[cmd];
+      if (level === undefined) continue;
       headings.push({
-        level: LEVELS[match[1]],
+        level,
         title: arg.replace(/\s+/g, " ").trim(),
         path,
         line: text.slice(0, match.index).split("\n").length,
       });
     }
   };
-  visit(mainPath);
+  visitFile(mainPath);
   return headings;
+}
+
+function headingsOf(mdast: MdastRoot): MarkdownHeading[] {
+  const headings: MarkdownHeading[] = [];
+  visit(mdast, "heading", (node) => {
+    const title = toString(node, { includeHtml: false }).replace(/\s+/g, " ").trim();
+    if (!title) return;
+    headings.push({
+      level: node.depth,
+      title,
+      line: node.position?.start.line ?? 1,
+    });
+  });
+  return headings;
+}
+
+export function markdownHeadings(source: string): MarkdownHeading[] {
+  return headingsOf(markdownProcessor.parse(source));
 }
 
 export function buildMarkdownOutline(path: string, text: string): OutlineHeading[] {

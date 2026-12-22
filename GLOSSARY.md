@@ -130,6 +130,13 @@ _Avoid_: account, customer
 A way a user signs in: with a password or with GitHub.
 _Avoid_: account, provider, login
 
+**Access token**:
+A revocable bearer token a user creates so an agent can connect to backslash over MCP, restricted to chosen scopes and optionally specific projects.
+_Avoid_: API key, PAT
+
+**Agent**:
+An external AI tool or client acting on a user's behalf over MCP using an access token.
+
 **Admin**:
 A user who manages the other users and sees server-wide statistics, but not project content.
 _Avoid_: superuser, moderator
