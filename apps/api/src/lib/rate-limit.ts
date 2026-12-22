@@ -5,6 +5,7 @@ import * as z from "zod";
 
 export const RATE_LIMITS = {
   api: { window: 60, max: 600 },
+  mcp: { window: 60, max: 300 },
   compile: { window: 60, max: 20 },
   upload: { window: 60, max: 300 },
   createProject: { window: 3600, max: 30 },
@@ -52,6 +53,18 @@ export function memoryRateLimits(): RateLimitStore {
   };
 }
 
+export type RateLimitDecision = { allowed: true } | { allowed: false; retryAfter: number };
+
+export async function consumeRateLimit(
+  store: RateLimitStore,
+  who: string,
+  name: RateLimitName,
+): Promise<RateLimitDecision> {
+  const { allowed, retryAfter } = await store.consume(`${name}:${who}`, RATE_LIMITS[name]);
+  if (allowed) return { allowed: true };
+  return { allowed: false, retryAfter: retryAfter ?? RATE_LIMITS[name].window };
+}
+
 export async function rateLimit(
   store: RateLimitStore,
   req: FastifyRequest,
@@ -59,12 +72,11 @@ export async function rateLimit(
   name: RateLimitName,
 ): Promise<boolean> {
   const who = req.user ? `user:${req.user.id}` : `ip:${req.ip}`;
-  const { allowed, retryAfter } = await store.consume(`${name}:${who}`, RATE_LIMITS[name]);
-  if (allowed) return true;
-  const seconds = retryAfter ?? RATE_LIMITS[name].window;
+  const decision = await consumeRateLimit(store, who, name);
+  if (decision.allowed) return true;
   reply
     .code(429)
-    .header("retry-after", String(seconds))
-    .send({ error: `Too many requests, try again in ${seconds}s` });
+    .header("retry-after", String(decision.retryAfter))
+    .send({ error: `Too many requests, try again in ${decision.retryAfter}s` });
   return false;
 }

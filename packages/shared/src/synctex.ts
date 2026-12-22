@@ -1,4 +1,4 @@
-import { COMPILE_WORKDIR } from "@backslash/shared";
+import { COMPILE_WORKDIR } from "./index.ts";
 
 export type SourceLocation = { file: string; line: number };
 
@@ -58,7 +58,7 @@ export function parseSynctex(text: string): Synctex {
     if (header) {
       const [, key, tag, value] = header;
       if (key === "Input") {
-        const path = projectPath(value);
+        const path = projectPath(value ?? "");
         if (path) files.set(Number(tag), path);
       } else if (key === "Unit") unit = Number(value);
       else magnification = Number(value);
@@ -80,21 +80,21 @@ export function parseSynctex(text: string): Synctex {
       const [, , tag, lineNumber, x, y, width, height, depth] = record;
       const origin = { tag: Number(tag), line: Number(lineNumber) };
       if ((kind === "[" || kind === "(") && height !== undefined) {
-        const left = toBp(x);
-        const baseline = toBp(y);
+        const left = toBp(x!);
+        const baseline = toBp(y!);
         const box = {
           ...origin,
           vertical: kind === "[",
           left,
-          right: left + toBp(width),
+          right: left + toBp(width!),
           top: baseline - toBp(height),
-          bottom: baseline + toBp(depth),
+          bottom: baseline + toBp(depth!),
           leaves: [],
         };
         boxes.push(box);
         open.push(box);
       } else if (kind !== "h" && kind !== "v") {
-        open.at(-1)?.leaves.push({ ...origin, x: toBp(x) });
+        open.at(-1)?.leaves.push({ ...origin, x: toBp(x!) });
       }
     }
   }
@@ -140,7 +140,7 @@ function rectOf(box: Box, origin: Origin): PdfRect | null {
   const matches = (leaf: Leaf) => leaf.tag === origin.tag && leaf.line === origin.line;
   const first = leaves.findIndex(matches);
   if (first === -1) return null;
-  const left = first === 0 ? box.left : leaves[first].x;
+  const left = first === 0 ? box.left : leaves[first]!.x;
   const right = leaves[leaves.findLastIndex(matches) + 1]?.x ?? box.right;
   if (right - left < MIN_WIDTH) return null;
   return { left, right, top: box.top, bottom: box.bottom };

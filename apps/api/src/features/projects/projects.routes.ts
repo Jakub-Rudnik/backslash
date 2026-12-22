@@ -27,10 +27,17 @@ import * as z from "zod";
 import { requireProject, requireUser } from "../../lib/access.ts";
 import type { ProjectEvents } from "../../lib/events.ts";
 import { rateLimit } from "../../lib/rate-limit.ts";
-import { MB, ownedProjectCount, quotasOf, type Quotas } from "../../lib/usage.ts";
+import { MB, type Quotas } from "../../lib/usage.ts";
 import type { RateLimitStore } from "@backslash/db/auth";
-import type { SnapshotSource } from "../compile/collab.client.ts";
+import type { SnapshotSource } from "../../lib/collab.client.ts";
 import { duplicateProject, StorageFullError } from "./projects.duplicate.ts";
+import {
+  assertProjectQuota,
+  createUserProject,
+  getUserProject,
+  listUserProjects,
+  ProjectQuotaError,
+} from "./projects.service.ts";
 
 export type ProjectRoutesOptions = {
   db: Db;
@@ -56,30 +63,10 @@ export async function projectRoutes(
   app: FastifyInstance,
   { db, events, limits, quotas, snapshots }: ProjectRoutesOptions,
 ) {
-  async function projectQuotaError(userId: string) {
-    const { projectsPerUser } = await quotasOf(db, userId, quotas);
-    if ((await ownedProjectCount(db, userId)) < projectsPerUser) return null;
-    return `You can own at most ${projectsPerUser} projects, delete one first`;
-  }
-
   app.get("/projects", async (req, reply) => {
     const me = requireUser(req, reply);
     if (!me) return reply;
-    const rows = await db
-      .select({
-        id: projects.id,
-        name: projects.name,
-        type: projects.kind,
-        role: projectMembers.role,
-        ownerName: user.name,
-        updatedAt: projects.updatedAt,
-      })
-      .from(projectMembers)
-      .innerJoin(projects, eq(projects.id, projectMembers.projectId))
-      .innerJoin(user, eq(user.id, projects.ownerId))
-      .where(eq(projectMembers.userId, me.id))
-      .orderBy(desc(projects.updatedAt));
-    return rows.map((r): ProjectSummary => ({ ...r, updatedAt: r.updatedAt.toISOString() }));
+    return listUserProjects(db, me.id);
   });
 
   app.post("/projects", async (req, reply) => {
@@ -88,16 +75,13 @@ export async function projectRoutes(
     const body = CreateProject.safeParse(req.body);
     if (!body.success) return badRequest(reply, body.error);
     if (!(await rateLimit(limits, req, reply, "createProject"))) return reply;
-    const quotaError = await projectQuotaError(me.id);
-    if (quotaError) return reply.code(403).send({ error: quotaError });
-    const id = newId();
-    await db.transaction(async (tx) => {
-      await tx
-        .insert(projects)
-        .values({ id, name: body.data.name, kind: body.data.type, ownerId: me.id });
-      await tx.insert(projectMembers).values({ projectId: id, userId: me.id, role: "owner" });
-    });
-    return reply.code(201).send({ id });
+    try {
+      const created = await createUserProject(db, quotas, me.id, body.data);
+      return reply.code(201).send(created satisfies CreatedProject);
+    } catch (err) {
+      if (err instanceof ProjectQuotaError) return reply.code(403).send({ error: err.message });
+      throw err;
+    }
   });
 
   app.post("/projects/:id/duplicate", async (req, reply) => {
@@ -107,8 +91,12 @@ export async function projectRoutes(
     if (!body.success) return badRequest(reply, body.error);
     if (!(await rateLimit(limits, req, reply, "createProject"))) return reply;
     const me = access.user;
-    const quotaError = await projectQuotaError(me.id);
-    if (quotaError) return reply.code(403).send({ error: quotaError });
+    try {
+      await assertProjectQuota(db, quotas, me.id);
+    } catch (err) {
+      if (err instanceof ProjectQuotaError) return reply.code(403).send({ error: err.message });
+      throw err;
+    }
     const type = await getProjectType(db, access.projectId);
     if (!type) return reply.code(404).send({ error: "Project not found" });
 
@@ -133,23 +121,9 @@ export async function projectRoutes(
   app.get("/projects/:id", async (req, reply) => {
     const access = await requireProject(db, req, reply, "viewer");
     if (!access) return reply;
-    const [project] = await db
-      .select({
-        id: projects.id,
-        name: projects.name,
-        type: projects.kind,
-        ownerName: user.name,
-        updatedAt: projects.updatedAt,
-      })
-      .from(projects)
-      .innerJoin(user, eq(user.id, projects.ownerId))
-      .where(eq(projects.id, access.projectId));
+    const project = await getUserProject(db, access.user.id, access.projectId);
     if (!project) return reply.code(404).send({ error: "Project not found" });
-    return {
-      ...project,
-      role: access.role,
-      updatedAt: project.updatedAt.toISOString(),
-    } satisfies ProjectSummary;
+    return project satisfies ProjectSummary;
   });
 
   app.patch("/projects/:id", async (req, reply) => {

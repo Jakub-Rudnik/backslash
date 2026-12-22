@@ -291,13 +291,18 @@ function ProjectEditor({
   const { theme } = useTheme();
   const sidebar = useSidebar();
   const fileTreeRef = useRef<FileTreeHandle>(null);
+  const [canCollapseOverride, setCanCollapseOverride] = useState<boolean | null>(null);
+  const hasFolders = project.folders.length > 0 || project.files.some((f) => f.path.includes("/"));
   const fileTree = {
     ref: (handle: FileTreeHandle | null) => {
       fileTreeRef.current = handle;
     },
+    canCollapse: hasFolders && (canCollapseOverride ?? true),
+    onCanCollapseChange: setCanCollapseOverride,
     startCreate: (kind: "create" | "create-folder") => fileTreeRef.current?.startCreate(kind),
     pickFiles: () => fileTreeRef.current?.pickFiles(),
     reveal: (id: string) => fileTreeRef.current?.reveal(id),
+    collapseAll: () => fileTreeRef.current?.collapseAll(),
   };
   const [searchQuery, setSearchQuery] = useState("");
   const [shareOpen, setShareOpen] = useState(false);
@@ -471,15 +476,17 @@ function ProjectEditor({
     : [];
   function paletteCommands(): PaletteCommand[] {
     const viewCommands = (view: SidebarView) =>
-      actionsFor(view, viewContext).map((a) => ({
-        id: `${view.id}:${a.id}`,
-        title: a.title,
-        takesFocus: true,
-        run: () => {
-          flushSync(() => sidebar.show(view.id));
-          a.run();
-        },
-      }));
+      actionsFor(view, viewContext)
+        .filter((a) => !a.disabled)
+        .map((a) => ({
+          id: `${view.id}:${a.id}`,
+          title: a.title,
+          takesFocus: a.takesFocus,
+          run: () => {
+            flushSync(() => sidebar.show(view.id));
+            a.run();
+          },
+        }));
     return [
       {
         id: "toggle-sidebar",

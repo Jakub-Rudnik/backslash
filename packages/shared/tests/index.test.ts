@@ -1,6 +1,10 @@
 import { expect, test } from "vite-plus/test";
 import {
+  AccessTokenScope,
+  AccessTokenSummary,
   CompileRequest,
+  CreateAccessToken,
+  CreatedAccessToken,
   FilePath,
   isTextPath,
   ProjectId,
@@ -139,4 +143,55 @@ test("text vs binary by extension", () => {
   expect(isTextPath("refs.BIB")).toBe(true);
   expect(isTextPath("fig.png")).toBe(false);
   expect(isTextPath("Makefile")).toBe(false);
+});
+
+test("access token schemas validate scopes, projectIds, and expiry", () => {
+  expect(AccessTokenScope.safeParse("files:write").success).toBe(true);
+  expect(AccessTokenScope.safeParse("admin").success).toBe(false);
+
+  expect(
+    CreateAccessToken.safeParse({
+      name: "  Claude Desktop  ",
+      scopes: ["projects:read", "files:write"],
+      projectIds: ["aB3_-xYz12"],
+      expiresInDays: 30,
+    }),
+  ).toMatchObject({
+    success: true,
+    data: { name: "Claude Desktop" },
+  });
+
+  expect(
+    CreateAccessToken.safeParse({
+      name: "All projects",
+      scopes: ["projects:read"],
+      projectIds: null,
+      expiresInDays: null,
+    }).success,
+  ).toBe(true);
+
+  expect(CreateAccessToken.safeParse({ name: "  ", scopes: ["projects:read"] }).success).toBe(
+    false,
+  );
+  expect(CreateAccessToken.safeParse({ name: "x", scopes: [] }).success).toBe(false);
+  expect(
+    CreateAccessToken.safeParse({ name: "x", scopes: ["compile"], projectIds: [] }).success,
+  ).toBe(false);
+  expect(
+    CreateAccessToken.safeParse({ name: "x", scopes: ["compile"], expiresInDays: 366 }).success,
+  ).toBe(false);
+
+  const summary = {
+    id: "tok_1",
+    name: "MCP",
+    prefix: "bs_abcd1234",
+    scopes: ["projects:read"],
+    projectIds: null,
+    expiresAt: null,
+    lastUsedAt: null,
+    createdAt: "2026-01-01T00:00:00.000Z",
+  };
+  expect(AccessTokenSummary.safeParse(summary).success).toBe(true);
+  expect(CreatedAccessToken.safeParse({ ...summary, token: "bs_secret" }).success).toBe(true);
+  expect(CreatedAccessToken.safeParse(summary).success).toBe(false);
 });
