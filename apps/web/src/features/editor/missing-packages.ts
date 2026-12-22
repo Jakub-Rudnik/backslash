@@ -1,4 +1,4 @@
-export type ImageLatexPackage = "graphicx" | "subcaption";
+export type LatexPackage = "graphicx" | "subcaption" | "hyperref" | "ulem";
 
 export interface PackageInsertEdit {
   at: number;
@@ -9,6 +9,9 @@ const PACKAGE_COMMANDS = new Set(["usepackage", "RequirePackage"]);
 const INCLUDEGRAPHICS_WITH_OPTIONS = /\\includegraphics\s*\*?\s*\[/;
 const INCLUDEGRAPHICS = /\\includegraphics(?![a-zA-Z@])/;
 const SUBFIGURE_ENV = /\\begin\s*\{\s*subfigure\*?\s*\}/;
+const HREF_COMMAND = /\\href(?![a-zA-Z@])/;
+const URL_COMMAND = /\\url(?![a-zA-Z@])/;
+const SOUT_COMMAND = /\\sout(?![a-zA-Z@])/;
 const BEGIN_DOCUMENT_ARGS = /^\s*\{\s*document\s*\}/;
 const COMMAND_NAME_CHAR = /[a-zA-Z@]/;
 
@@ -110,10 +113,10 @@ export function loadedPackages(mainSource: string): Set<string> {
   return loaded;
 }
 
-export function missingPackages(insertedText: string, mainSource: string): ImageLatexPackage[] {
+export function missingPackages(insertedText: string, mainSource: string): LatexPackage[] {
   const inserted = stripComments(insertedText).replace(/\\\\/g, "  ");
   const loaded = loadedPackages(mainSource);
-  const missing: ImageLatexPackage[] = [];
+  const missing: LatexPackage[] = [];
 
   if (INCLUDEGRAPHICS_WITH_OPTIONS.test(inserted)) {
     if (!loaded.has("graphicx")) missing.push("graphicx");
@@ -123,6 +126,17 @@ export function missingPackages(insertedText: string, mainSource: string): Image
 
   if (SUBFIGURE_ENV.test(inserted) && !loaded.has("subcaption")) {
     missing.push("subcaption");
+  }
+
+  if (
+    (HREF_COMMAND.test(inserted) && !loaded.has("hyperref")) ||
+    (URL_COMMAND.test(inserted) && !loaded.has("hyperref") && !loaded.has("url"))
+  ) {
+    missing.push("hyperref");
+  }
+
+  if (SOUT_COMMAND.test(inserted) && !loaded.has("ulem")) {
+    missing.push("ulem");
   }
 
   return missing;
@@ -144,7 +158,7 @@ function insertAfterContent(region: string, lines: string, eol: string): Package
 }
 
 export function planPackageInsert(
-  packages: readonly ImageLatexPackage[],
+  packages: readonly LatexPackage[],
   mainSource: string,
 ): PackageInsertEdit | null {
   if (packages.length === 0) return null;
@@ -161,8 +175,10 @@ export function planPackageInsert(
   return insertAfterContent(mainSource.slice(0, lineStart), lines, eol);
 }
 
-export function formatMissingPackagesMessage(packages: readonly ImageLatexPackage[]): string {
-  return `This needs ${packages.map((pkg) => `\\usepackage{${pkg}}`).join(" and ")}`;
+export function formatMissingPackagesMessage(packages: readonly LatexPackage[]): string {
+  const formatted = packages.map((pkg) => `\\usepackage{${pkg}}`);
+  if (formatted.length <= 2) return `This needs ${formatted.join(" and ")}`;
+  return `This needs ${formatted.slice(0, -1).join(", ")} and ${formatted.at(-1)}`;
 }
 
 export function formatAddToMainLabel(mainFilePath: string): string {
