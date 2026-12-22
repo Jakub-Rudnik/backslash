@@ -118,9 +118,9 @@ function formatLogSlice(seq: number, rawLog: string, opts: LogSliceOptions): str
 
   let selected: Array<{ line: number; text: string }>;
   if (opts.offset !== undefined) {
-    const start = opts.offset - 1;
+    const startLine = opts.offset;
     const count = opts.limit ?? DEFAULT_LOG_TAIL;
-    selected = filtered.slice(start, start + count);
+    selected = filtered.filter((entry) => entry.line >= startLine).slice(0, count);
   } else if (opts.grep !== undefined && opts.tail === undefined) {
     selected = filtered.slice(0, opts.limit ?? DEFAULT_LOG_TAIL);
   } else {
@@ -129,7 +129,9 @@ function formatLogSlice(seq: number, rawLog: string, opts: LogSliceOptions): str
   }
 
   if (selected.length === 0) {
-    return `log (seq:${seq}): offset ${opts.offset} out of range (${filtered.length} lines)`;
+    return opts.grep
+      ? `log (seq:${seq}): no lines matching "${opts.grep}" at or after line ${opts.offset}`
+      : `log (seq:${seq}): offset ${opts.offset} out of range (${total} lines)`;
   }
 
   const out: string[] = [];

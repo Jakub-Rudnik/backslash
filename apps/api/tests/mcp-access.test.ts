@@ -920,6 +920,14 @@ describe("MCP tools, resources, and prompt flows", () => {
       );
       expect(withLogResult).toContain("1: This is pdfTeX");
 
+      const grepWithOffset = callText(
+        await client.callTool({
+          name: "get_compile_result",
+          arguments: { project_id: latexProjectId, log: { grep: "output.pdf", offset: 2 } },
+        }),
+      );
+      expect(grepWithOffset).toContain("3: Output written on output.pdf");
+
       const fileRes = await client.readResource({
         uri: `backslash://projects/${latexProjectId}/files/chapters/ch1.tex`,
       });
