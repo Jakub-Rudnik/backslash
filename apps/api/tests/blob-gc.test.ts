@@ -14,6 +14,7 @@ import { collectGarbage } from "../src/features/blobs/blob.gc.ts";
 import type { CompileBackend } from "../src/features/compile/compile.backend.ts";
 import { memoryCompileLogs } from "../src/features/compile/compile.logs.ts";
 import { saveBuild } from "../src/features/compile/compile.service.ts";
+import type { PdfInspectBackend } from "../src/features/compile/pdf.backend.ts";
 import { memoryRateLimits } from "../src/lib/rate-limit.ts";
 
 const DB_URL =
@@ -28,6 +29,11 @@ let cookie: string;
 const unused: CompileBackend = {
   run: () => Promise.reject(new Error("unused")),
   outputPath: () => "",
+};
+
+const unusedPdf: PdfInspectBackend = {
+  inspect: async () => ({ kind: "error", message: "unused" }),
+  cachePath: () => "",
 };
 
 const unique = (content: string) => `${content} ${crypto.randomUUID()}`;
@@ -123,6 +129,7 @@ beforeAll(async () => {
     events: { accessChanged: async () => {} },
     compile: unused,
     compileLogs: memoryCompileLogs(),
+    pdf: unusedPdf,
     snapshots: async () => null,
     ops: async () => {
       throw new Error("unused");

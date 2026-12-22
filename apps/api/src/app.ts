@@ -22,6 +22,7 @@ import {
   recordCompile,
   saveBuild,
 } from "./features/compile/compile.service.ts";
+import type { PdfInspectBackend } from "./features/compile/pdf.backend.ts";
 import { healthRoutes } from "./features/health/health.routes.ts";
 import { mcpRoutes } from "./features/mcp/mcp.routes.ts";
 import { projectRoutes } from "./features/projects/projects.routes.ts";
@@ -32,6 +33,7 @@ export type AppDeps = {
   events: ProjectEvents;
   compile: CompileBackend;
   compileLogs: CompileLogStore;
+  pdf: PdfInspectBackend;
   snapshots: SnapshotSource;
   ops: OpsExecutor;
   publishBuild: BuildPublisher;
@@ -122,6 +124,7 @@ export function buildApp(deps: AppDeps) {
         ops: deps.ops,
         scheduler,
         compileLogs: deps.compileLogs,
+        pdf: deps.pdf,
         rateLimits: deps.rateLimits,
         quotas: deps.quotas,
         blobDir: deps.blobDir,

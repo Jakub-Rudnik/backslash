@@ -1,6 +1,10 @@
-import { getProjectType } from "@backslash/db";
-import { ProjectId, type SharedBuild } from "@backslash/shared";
-import { stat } from "node:fs/promises";
+import { getProjectType, projects } from "@backslash/db";
+import { FilePath, ProjectId, type SharedBuild } from "@backslash/shared";
+import { parseSynctex, pdfSpotFor, sourceAt } from "@backslash/shared/synctex";
+import { eq } from "drizzle-orm";
+import { readFile, stat } from "node:fs/promises";
+import { promisify } from "node:util";
+import { gunzip } from "node:zlib";
 import * as z from "zod";
 import { blobPath } from "../blobs/blob.store.ts";
 import {
@@ -21,9 +25,21 @@ const DEFAULT_TIMEOUT_SECONDS = 60;
 const PROGRESS_HEARTBEAT_MS = 2_000;
 const DEFAULT_LOG_TAIL = 80;
 const LOG_MAX_BYTES = 32 * 1024;
+const PDF_TEXT_MAX_SPAN = 20;
+const PDF_TEXT_MAX_BYTES = 32 * 1024;
+const SYNCTEX_MAX_BYTES = 64 * 1024 * 1024;
+const gunzipAsync = promisify(gunzip);
 
 const MARKDOWN_COMPILE_MSG =
   "Markdown projects render in the browser and do not compile on the server.";
+
+function truncateUtf8(text: string, maxBytes: number): string {
+  const buf = Buffer.from(text, "utf8");
+  if (buf.length <= maxBytes) return text;
+  let end = maxBytes;
+  while (end > 0 && (buf[end]! & 0xc0) === 0x80) end--;
+  return buf.subarray(0, end).toString("utf8");
+}
 
 function projectUrl(publicUrl: string, projectId: string): string {
   return `${publicUrl.replace(/\/+$/, "")}/projects/${projectId}`;
@@ -296,6 +312,214 @@ export const compileTools: McpTool[] = [
       }
 
       return textResult(parts.join("\n"));
+    },
+  }),
+
+  defineTool({
+    name: "render_pdf_page",
+    description: "Render a single page of the latest compiled PDF as a PNG image.",
+    scope: "compile",
+    minRole: "viewer",
+    annotations: { readOnlyHint: true },
+    inputSchema: {
+      project_id: ProjectId,
+      page: z
+        .number()
+        .int()
+        .min(1)
+        .max(2000)
+        .describe("1-based page number (default 1)")
+        .optional(),
+      dpi: z
+        .number()
+        .int()
+        .min(72)
+        .max(200)
+        .describe("Render resolution in DPI (default 120)")
+        .optional(),
+    },
+    async handler({ project_id: projectId, page, dpi }, { deps }) {
+      const [project] = await deps.db
+        .select({ kind: projects.kind, pdfHash: projects.pdfHash })
+        .from(projects)
+        .where(eq(projects.id, projectId))
+        .limit(1);
+      if (!project) return errorResult("Project not found.");
+      if (project.kind === "markdown") return errorResult(MARKDOWN_COMPILE_MSG);
+      if (!project.pdfHash) return errorResult("No compiled PDF yet; run compile first.");
+
+      const resolvedPage = page ?? 1;
+      const resolvedDpi = dpi ?? 120;
+      const result = await deps.pdf.inspect({
+        kind: "render",
+        pdfHash: project.pdfHash,
+        page: resolvedPage,
+        dpi: resolvedDpi,
+      });
+      if (result.kind === "error") return errorResult(result.message);
+      if (result.kind !== "render") return errorResult("Unexpected PDF inspection result.");
+
+      const buf = await readFile(deps.pdf.cachePath(result.cacheFile)).catch(() => null);
+      if (!buf) return errorResult("Rendered PDF page could not be read; try again.");
+      return {
+        text: `pdf page ${result.page}/${result.totalPages} | dpi:${resolvedDpi} | ${result.size}B`,
+        image: { data: buf.toString("base64"), mimeType: "image/png" },
+      };
+    },
+  }),
+
+  defineTool({
+    name: "extract_pdf_text",
+    description: "Extract plain text from a page range of the latest compiled PDF (max 20 pages).",
+    scope: "compile",
+    minRole: "viewer",
+    annotations: { readOnlyHint: true },
+    inputSchema: {
+      project_id: ProjectId,
+      from_page: z
+        .number()
+        .int()
+        .min(1)
+        .max(2000)
+        .describe("1-based start page (default 1)")
+        .optional(),
+      to_page: z
+        .number()
+        .int()
+        .min(1)
+        .max(2000)
+        .describe("1-based end page (default from_page + 4, max 20-page span)")
+        .optional(),
+    },
+    async handler({ project_id: projectId, from_page, to_page }, { deps }) {
+      const [project] = await deps.db
+        .select({ kind: projects.kind, pdfHash: projects.pdfHash })
+        .from(projects)
+        .where(eq(projects.id, projectId))
+        .limit(1);
+      if (!project) return errorResult("Project not found.");
+      if (project.kind === "markdown") return errorResult(MARKDOWN_COMPILE_MSG);
+      if (!project.pdfHash) return errorResult("No compiled PDF yet; run compile first.");
+
+      const fromPage = from_page ?? 1;
+      const toPage = to_page ?? Math.min(2000, fromPage + 4);
+      if (toPage < fromPage) {
+        return errorResult("to_page must be greater than or equal to from_page.");
+      }
+      if (toPage - fromPage + 1 > PDF_TEXT_MAX_SPAN) {
+        return errorResult(
+          `Page range cannot exceed ${PDF_TEXT_MAX_SPAN} pages; request a smaller range.`,
+        );
+      }
+
+      const result = await deps.pdf.inspect({
+        kind: "text",
+        pdfHash: project.pdfHash,
+        fromPage,
+        toPage,
+      });
+      if (result.kind === "error") return errorResult(result.message);
+      if (result.kind !== "text") return errorResult("Unexpected PDF inspection result.");
+
+      let body = result.text;
+      let truncated = result.truncated;
+      if (Buffer.byteLength(body, "utf8") > PDF_TEXT_MAX_BYTES) {
+        body = truncateUtf8(body, PDF_TEXT_MAX_BYTES);
+        truncated = true;
+      }
+
+      const header = `pdf text | pages ${result.fromPage}-${result.toPage}/${result.totalPages}`;
+      if (truncated) {
+        const nextHint =
+          result.toPage < result.totalPages
+            ? ` or continue with from_page: ${result.toPage + 1}`
+            : "";
+        return textResult(
+          `${header}\n${body}\n... [truncated at 32KB; request a smaller page range${nextHint}]`,
+        );
+      }
+      return textResult(body.length > 0 ? `${header}\n${body}` : `${header}\n(no text)`);
+    },
+  }),
+
+  defineTool({
+    name: "synctex_lookup",
+    description: "Map between LaTeX source lines and PDF coordinates using SyncTeX.",
+    scope: "compile",
+    minRole: "viewer",
+    annotations: { readOnlyHint: true },
+    inputSchema: {
+      project_id: ProjectId,
+      direction: z.enum(["forward", "inverse"]),
+      path: FilePath.describe("Source file path (required for forward)").optional(),
+      line: z
+        .number()
+        .int()
+        .min(1)
+        .describe("1-based source line (required for forward)")
+        .optional(),
+      page: z.number().int().min(1).describe("1-based PDF page (required for inverse)").optional(),
+      x: z.number().describe("PDF x coordinate in points (required for inverse)").optional(),
+      y: z.number().describe("PDF y coordinate in points (required for inverse)").optional(),
+    },
+    async handler({ project_id: projectId, direction, path, line, page, x, y }, { deps }) {
+      const [project] = await deps.db
+        .select({ kind: projects.kind, synctexHash: projects.synctexHash })
+        .from(projects)
+        .where(eq(projects.id, projectId))
+        .limit(1);
+      if (!project) return errorResult("Project not found.");
+      if (project.kind === "markdown") return errorResult(MARKDOWN_COMPILE_MSG);
+
+      if (direction === "forward" && (path === undefined || line === undefined)) {
+        return errorResult("Forward lookup requires path and line.");
+      }
+      if (direction === "inverse" && (page === undefined || x === undefined || y === undefined)) {
+        return errorResult("Inverse lookup requires page, x, and y.");
+      }
+      if (!project.synctexHash) {
+        return errorResult("No SyncTeX data yet; run compile first.");
+      }
+
+      const compressed = await readFile(blobPath(deps.blobDir, project.synctexHash)).catch(
+        () => null,
+      );
+      if (!compressed) return errorResult("SyncTeX file missing on server; run compile again.");
+
+      let raw: Buffer;
+      try {
+        raw = await gunzipAsync(compressed, { maxOutputLength: SYNCTEX_MAX_BYTES });
+      } catch {
+        return errorResult("Failed to decompress SyncTeX data.");
+      }
+
+      const synctex = parseSynctex(raw.toString("utf8"));
+
+      if (direction === "forward") {
+        const spot = pdfSpotFor(synctex, path!, line!);
+        if (!spot) return errorResult(`No PDF location found for ${path}:${line}.`);
+        const rects = spot.rects
+          .map(
+            (r) =>
+              `${r.left.toFixed(1)},${r.top.toFixed(1)}-${r.right.toFixed(1)},${r.bottom.toFixed(1)}`,
+          )
+          .join("; ");
+        return textResult(`page:${spot.page} | rects:${rects}`);
+      }
+
+      const snapshot = await loadProjectSnapshot(deps.snapshots, projectId, project.kind);
+      if (!snapshot) return errorResult("Project files unavailable.");
+      const textByPath = new Map<string, string>();
+      for (const file of snapshot.files) {
+        if (file.kind === "text") textByPath.set(file.path, file.text);
+      }
+      const loc = sourceAt(synctex, page!, x!, y!, (p) => textByPath.has(p));
+      if (!loc) return errorResult(`No source location found for page ${page} at (${x}, ${y}).`);
+      const source = textByPath.get(loc.file) ?? "";
+      const snippet = extractLineSnippet(source, loc.line, 1);
+      return textResult(
+        snippet ? `${loc.file}:${loc.line}\n${snippet}` : `${loc.file}:${loc.line}`,
+      );
     },
   }),
 ];

@@ -11,7 +11,13 @@ import { resetPasswordMail } from "./features/auth/auth.mails.ts";
 import { collectGarbage } from "./features/blobs/blob.gc.ts";
 import { queueBackend } from "./features/compile/compile.backend.ts";
 import { valkeyCompileLogs } from "./features/compile/compile.logs.ts";
-import { compileQueue, compileQueueEvents } from "./features/compile/compile.queue.ts";
+import {
+  compileQueue,
+  compileQueueEvents,
+  pdfQueue,
+  pdfQueueEvents,
+} from "./features/compile/compile.queue.ts";
+import { queuePdfBackend } from "./features/compile/pdf.backend.ts";
 
 const { db, pool } = createDb(env.DATABASE_URL);
 await runMigrations(pool);
@@ -40,6 +46,7 @@ const app = buildApp({
   events: valkeyEvents(valkey),
   compile: queueBackend(compileQueue, compileQueueEvents, env.COMPILE_DIR),
   compileLogs: valkeyCompileLogs(valkey),
+  pdf: queuePdfBackend(pdfQueue, pdfQueueEvents, env.COMPILE_DIR),
   snapshots: collabSnapshots(env.COLLAB_INTERNAL_URL, env.INTERNAL_SECRET),
   ops: collabOps(env.COLLAB_INTERNAL_URL, env.INTERNAL_SECRET),
   publishBuild: collabBuilds(env.COLLAB_INTERNAL_URL, env.INTERNAL_SECRET),

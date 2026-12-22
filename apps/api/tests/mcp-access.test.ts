@@ -1,4 +1,4 @@
-import { accessTokens, createDb, runMigrations, user } from "@backslash/db";
+import { accessTokens, createDb, projects, runMigrations, user } from "@backslash/db";
 import { createAuth } from "@backslash/db/auth";
 import type {
   AccessTokenScope,
@@ -6,12 +6,15 @@ import type {
   CompileRequest,
   CompileResult,
   CreatedAccessToken,
+  PdfInspectRequest,
+  PdfInspectResult,
   ProjectType,
 } from "@backslash/shared";
 import {
   createBlobFile,
   createFile,
   createFolder,
+  listFiles,
   seedProject,
   writeBuild,
 } from "@backslash/shared/doc";
@@ -20,11 +23,14 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { eq } from "drizzle-orm";
 import type { FastifyInstance, InjectOptions } from "fastify";
-import { mkdtemp, rm } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { gzipSync } from "node:zlib";
 import { afterAll, beforeAll, describe, expect, test, vi } from "vite-plus/test";
 import * as Y from "yjs";
+import * as z from "zod";
 import { buildApp } from "../src/app.ts";
 import type { CompileBackend } from "../src/features/compile/compile.backend.ts";
 import { memoryCompileLogs } from "../src/features/compile/compile.logs.ts";
@@ -35,6 +41,7 @@ import {
   recordCompile,
   saveBuild,
 } from "../src/features/compile/compile.service.ts";
+import { queuePdfBackend, type PdfInspectBackend } from "../src/features/compile/pdf.backend.ts";
 import { authenticateMcp, type McpPrincipal } from "../src/features/mcp/mcp.auth.ts";
 import { buildMcpServer } from "../src/features/mcp/mcp.registry.ts";
 import type { McpDeps } from "../src/features/mcp/mcp.tool.ts";
@@ -48,8 +55,19 @@ const docs = new Map<string, Y.Doc>();
 const compileLogs = memoryCompileLogs();
 const rateLimits = memoryRateLimits();
 let blobDir: string;
+let pdfCacheDir: string;
 let app: FastifyInstance;
 let mcpDeps: McpDeps;
+
+let nextPdfInspect: (request: PdfInspectRequest) => Promise<PdfInspectResult> = async () => ({
+  kind: "error",
+  message: "PDF inspection not configured",
+});
+
+const pdfBackend: PdfInspectBackend = {
+  inspect: (request) => nextPdfInspect(request),
+  cachePath: (cacheFile) => join(pdfCacheDir, cacheFile),
+};
 
 let nextCompileOutcome: (
   projectId: string,
@@ -181,18 +199,34 @@ async function connectAsToken(rawToken: string) {
   return connectClient(principal!);
 }
 
+const ToolContentBlock = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("text"), text: z.string() }),
+  z.object({ type: z.literal("image"), data: z.string(), mimeType: z.string() }),
+]);
+
+const ToolResultShape = z.object({
+  isError: z.boolean().optional(),
+  content: z.array(ToolContentBlock).default([]),
+});
+
+function callContent(result: Awaited<ReturnType<Client["callTool"]>>) {
+  return ToolResultShape.parse(result).content;
+}
+
 function callText(result: Awaited<ReturnType<Client["callTool"]>>): string {
-  const content = (result as { content?: Array<{ type: string; text?: string }> }).content ?? [];
-  return content.map((item) => item.text ?? "").join("\n");
+  return callContent(result)
+    .flatMap((item) => (item.type === "text" ? [item.text] : []))
+    .join("\n");
 }
 
 function isToolError(result: Awaited<ReturnType<Client["callTool"]>>): boolean {
-  return Boolean((result as { isError?: boolean }).isError);
+  return Boolean(ToolResultShape.parse(result).isError);
 }
 
 beforeAll(async () => {
   await runMigrations(pool);
   blobDir = await mkdtemp(join(tmpdir(), "blobs-mcp-"));
+  pdfCacheDir = await mkdtemp(join(tmpdir(), "pdf-cache-mcp-"));
 
   const snapshots = async (id: string) => {
     const doc = docs.get(id);
@@ -223,6 +257,7 @@ beforeAll(async () => {
     events: { accessChanged: async () => {} },
     compile: compileBackend,
     compileLogs,
+    pdf: pdfBackend,
     snapshots,
     ops,
     publishBuild,
@@ -256,6 +291,7 @@ beforeAll(async () => {
     ops,
     scheduler,
     compileLogs,
+    pdf: pdfBackend,
     rateLimits,
     quotas: { projectsPerUser: 10, storagePerUser: 1024 * 1024 },
     blobDir,
@@ -295,6 +331,7 @@ afterAll(async () => {
   await app.close();
   await pool.end();
   await rm(blobDir, { recursive: true, force: true });
+  await rm(pdfCacheDir, { recursive: true, force: true });
 });
 
 describe("access tokens REST API", () => {
@@ -503,7 +540,7 @@ describe("MCP scope, role, and allowlist matrix", () => {
       })
     ).json<CreatedAccessToken>();
     const full = await connectAsToken(fullAll.token);
-    expect((await full.client.listTools()).tools).toHaveLength(14);
+    expect((await full.client.listTools()).tools).toHaveLength(19);
     expect(
       (await full.client.listResourceTemplates()).resourceTemplates.map((r) => r.name).toSorted(),
     ).toEqual(["compile-log", "project-file"]);
@@ -526,6 +563,7 @@ describe("MCP scope, role, and allowlist matrix", () => {
     const scoped = await connectClient(scopedPrincipal);
     const scopedNames = (await scoped.client.listTools()).tools.map((t) => t.name);
     expect(scopedNames).not.toContain("create_project");
+    expect(scopedNames).not.toContain("duplicate_project");
     await scoped.close();
   });
 
@@ -949,6 +987,540 @@ describe("MCP tools, resources, and prompt flows", () => {
     } finally {
       await client.close();
       await cappedServer.close();
+    }
+  });
+});
+
+describe("MCP v1.1 tools: PDF inspection, SyncTeX, duplicate_project, set_markdown_style", () => {
+  test("render_pdf_page returns text + image blocks, rejects markdown and missing PDF", async () => {
+    const tok = (
+      await createToken(users.owner, { name: "PDF Render", scopes: ["compile"] })
+    ).json<CreatedAccessToken>();
+    const { client, close } = await connectAsToken(tok.token);
+
+    try {
+      const mdRes = await client.callTool({
+        name: "render_pdf_page",
+        arguments: { project_id: markdownProjectId },
+      });
+      expect(isToolError(mdRes)).toBe(true);
+      expect(callText(mdRes)).toMatch(/Markdown/);
+
+      const noPdfRes = await client.callTool({
+        name: "render_pdf_page",
+        arguments: { project_id: secondProjectId },
+      });
+      expect(isToolError(noPdfRes)).toBe(true);
+      expect(callText(noPdfRes)).toMatch(/No compiled PDF/);
+
+      const fakePdfHash = "a".repeat(64);
+      const pngBytes = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3, 4]);
+      const cacheFile = `pdf-${fakePdfHash}/p1-150.png`;
+      await mkdir(join(pdfCacheDir, `pdf-${fakePdfHash}`), { recursive: true });
+      await writeFile(join(pdfCacheDir, cacheFile), pngBytes);
+      await db
+        .update(projects)
+        .set({ pdfHash: fakePdfHash })
+        .where(eq(projects.id, latexProjectId));
+
+      nextPdfInspect = async (req) => {
+        expect(req).toEqual({ kind: "render", pdfHash: fakePdfHash, page: 1, dpi: 150 });
+        return { kind: "render", page: 1, totalPages: 3, cacheFile, size: pngBytes.length };
+      };
+
+      const okRes = await client.callTool({
+        name: "render_pdf_page",
+        arguments: { project_id: latexProjectId, page: 1, dpi: 150 },
+      });
+      expect(isToolError(okRes)).toBe(false);
+      const blocks = callContent(okRes);
+      expect(blocks).toHaveLength(2);
+      expect(blocks[0]).toEqual({
+        type: "text",
+        text: `pdf page 1/3 | dpi:150 | ${pngBytes.length}B`,
+      });
+      expect(blocks[1]).toEqual({
+        type: "image",
+        mimeType: "image/png",
+        data: pngBytes.toString("base64"),
+      });
+
+      nextPdfInspect = async () => ({
+        kind: "error",
+        message: "Page 99 out of range (PDF has 3 pages)",
+      });
+      const errRes = await client.callTool({
+        name: "render_pdf_page",
+        arguments: { project_id: latexProjectId, page: 99 },
+      });
+      expect(isToolError(errRes)).toBe(true);
+      expect(callText(errRes)).toContain("Page 99 out of range");
+    } finally {
+      await close();
+    }
+  });
+
+  test("extract_pdf_text enforces page span cap, extracts text, and truncates past 32KB", async () => {
+    const tok = (
+      await createToken(users.owner, { name: "PDF Text", scopes: ["compile"] })
+    ).json<CreatedAccessToken>();
+    const { client, close } = await connectAsToken(tok.token);
+
+    try {
+      const mdRes = await client.callTool({
+        name: "extract_pdf_text",
+        arguments: { project_id: markdownProjectId },
+      });
+      expect(isToolError(mdRes)).toBe(true);
+      expect(callText(mdRes)).toMatch(/Markdown/);
+
+      const noPdfRes = await client.callTool({
+        name: "extract_pdf_text",
+        arguments: { project_id: secondProjectId },
+      });
+      expect(isToolError(noPdfRes)).toBe(true);
+      expect(callText(noPdfRes)).toMatch(/No compiled PDF/);
+
+      const fakePdfHash = "b".repeat(64);
+      await db
+        .update(projects)
+        .set({ pdfHash: fakePdfHash })
+        .where(eq(projects.id, latexProjectId));
+
+      const inverted = await client.callTool({
+        name: "extract_pdf_text",
+        arguments: { project_id: latexProjectId, from_page: 5, to_page: 3 },
+      });
+      expect(isToolError(inverted)).toBe(true);
+      expect(callText(inverted)).toMatch(/greater than or equal/);
+
+      const tooWide = await client.callTool({
+        name: "extract_pdf_text",
+        arguments: { project_id: latexProjectId, from_page: 1, to_page: 21 },
+      });
+      expect(isToolError(tooWide)).toBe(true);
+      expect(callText(tooWide)).toMatch(/20 pages/);
+
+      nextPdfInspect = async (req) => {
+        expect(req).toEqual({ kind: "text", pdfHash: fakePdfHash, fromPage: 2, toPage: 4 });
+        return {
+          kind: "text",
+          totalPages: 10,
+          fromPage: 2,
+          toPage: 4,
+          text: "Abstract\nSome extracted PDF text.",
+          truncated: false,
+        };
+      };
+
+      const extracted = await client.callTool({
+        name: "extract_pdf_text",
+        arguments: { project_id: latexProjectId, from_page: 2, to_page: 4 },
+      });
+      expect(isToolError(extracted)).toBe(false);
+      expect(callText(extracted)).toBe(
+        "pdf text | pages 2-4/10\nAbstract\nSome extracted PDF text.",
+      );
+
+      nextPdfInspect = async () => ({
+        kind: "text",
+        totalPages: 10,
+        fromPage: 1,
+        toPage: 5,
+        text: "x".repeat(40 * 1024),
+        truncated: false,
+      });
+
+      const big = await client.callTool({
+        name: "extract_pdf_text",
+        arguments: { project_id: latexProjectId },
+      });
+      expect(isToolError(big)).toBe(false);
+      const bigText = callText(big);
+      expect(bigText).toContain("pdf text | pages 1-5/10");
+      expect(bigText).toContain("truncated at 32KB");
+      expect(bigText).toContain("from_page: 6");
+    } finally {
+      await close();
+    }
+  });
+
+  test("synctex_lookup supports forward and inverse lookups with real gzipped SyncTeX", async () => {
+    const tok = (
+      await createToken(users.owner, { name: "SyncTeX", scopes: ["compile"] })
+    ).json<CreatedAccessToken>();
+    const { client, close } = await connectAsToken(tok.token);
+
+    try {
+      const noSynctex = await client.callTool({
+        name: "synctex_lookup",
+        arguments: {
+          project_id: secondProjectId,
+          direction: "forward",
+          path: "main.tex",
+          line: 1,
+        },
+      });
+      expect(isToolError(noSynctex)).toBe(true);
+      expect(callText(noSynctex)).toMatch(/No SyncTeX/);
+
+      const synctexText = [
+        "SyncTeX Version:1",
+        "Input:1:/work/main.tex",
+        "Unit:1",
+        "Magnification:1000",
+        "{1",
+        "(1,4:6578176,13156352:13156352,657818,131564",
+        ")",
+        "}",
+        "Postamble:",
+      ].join("\n");
+      const gz = gzipSync(Buffer.from(synctexText, "utf8"));
+      const synctexHash = createHash("sha256").update(gz).digest("hex");
+      await writeFile(join(blobDir, synctexHash), gz);
+      await db.update(projects).set({ synctexHash }).where(eq(projects.id, latexProjectId));
+
+      const forward = await client.callTool({
+        name: "synctex_lookup",
+        arguments: {
+          project_id: latexProjectId,
+          direction: "forward",
+          path: "main.tex",
+          line: 4,
+        },
+      });
+      expect(isToolError(forward)).toBe(false);
+      expect(callText(forward)).toBe("page:1 | rects:100.0,190.0-300.0,202.0");
+
+      const missingFile = await client.callTool({
+        name: "synctex_lookup",
+        arguments: {
+          project_id: latexProjectId,
+          direction: "forward",
+          path: "unknown.tex",
+          line: 1,
+        },
+      });
+      expect(isToolError(missingFile)).toBe(true);
+      expect(callText(missingFile)).toContain("No PDF location found");
+
+      const inverse = await client.callTool({
+        name: "synctex_lookup",
+        arguments: {
+          project_id: latexProjectId,
+          direction: "inverse",
+          page: 1,
+          x: 150,
+          y: 195,
+        },
+      });
+      expect(isToolError(inverse)).toBe(false);
+      const invText = callText(inverse);
+      expect(invText).toContain("main.tex:4");
+      expect(invText).toContain("  3: \\section{Introduction}");
+      expect(invText).toContain("> 4: Hello editor.");
+      expect(invText).toContain("  5: \\input{chapters/ch1}");
+    } finally {
+      await close();
+    }
+  });
+
+  test("duplicate_project copies project, enforces project quota, and hides from allowlisted tokens", async () => {
+    const dupUser = await signUp("duplicator");
+    const srcProject = await createProject(dupUser, "Source Paper", "latex");
+    const tok = (
+      await createToken(dupUser, {
+        name: "Dup All",
+        scopes: ["projects:read", "projects:write"],
+      })
+    ).json<CreatedAccessToken>();
+    const principal = (await authenticateMcp(db, `Bearer ${tok.token}`))!;
+
+    const server = buildMcpServer(principal, {
+      ...mcpDeps,
+      quotas: { projectsPerUser: 2, storagePerUser: 1024 * 1024 },
+    });
+    const client = new Client({ name: "dup-client", version: "1.0.0" });
+    const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+    await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
+
+    try {
+      const ok = await client.callTool({
+        name: "duplicate_project",
+        arguments: { project_id: srcProject, name: "Copied Paper" },
+      });
+      expect(isToolError(ok)).toBe(false);
+      const okText = callText(ok);
+      expect(okText).toContain("type:latex");
+      expect(okText).toContain("main:main.tex");
+      expect(okText).toContain("name:Copied Paper");
+      expect(okText).toContain("open:http://localhost:5173/projects/");
+
+      const overQuota = await client.callTool({
+        name: "duplicate_project",
+        arguments: { project_id: srcProject, name: "Third Paper" },
+      });
+      expect(isToolError(overQuota)).toBe(true);
+      expect(callText(overQuota)).toMatch(/at most 2 projects/);
+    } finally {
+      await client.close();
+      await server.close();
+    }
+  });
+
+  test("set_markdown_style updates style/sheet, clears style_sheet, and rejects LaTeX projects", async () => {
+    const tok = (
+      await createToken(users.owner, {
+        name: "Style",
+        scopes: ["projects:read", "files:write"],
+      })
+    ).json<CreatedAccessToken>();
+    const { client, close } = await connectAsToken(tok.token);
+
+    try {
+      const emptyArgs = await client.callTool({
+        name: "set_markdown_style",
+        arguments: { project_id: markdownProjectId },
+      });
+      expect(isToolError(emptyArgs)).toBe(true);
+
+      const onLatex = await client.callTool({
+        name: "set_markdown_style",
+        arguments: { project_id: latexProjectId, style: "serif" },
+      });
+      expect(isToolError(onLatex)).toBe(true);
+      expect(callText(onLatex)).toMatch(/Markdown/);
+
+      const cssWrite = await client.callTool({
+        name: "write_file",
+        arguments: {
+          project_id: markdownProjectId,
+          path: "theme.css",
+          content: "body { color: navy; }\n",
+        },
+      });
+      expect(isToolError(cssWrite)).toBe(false);
+
+      const setBoth = await client.callTool({
+        name: "set_markdown_style",
+        arguments: { project_id: markdownProjectId, style: "serif", style_sheet: "theme.css" },
+      });
+      expect(isToolError(setBoth)).toBe(false);
+      expect(callText(setBoth)).toBe("ok | style:serif | style_sheet:theme.css");
+
+      const info1 = callText(
+        await client.callTool({
+          name: "get_project",
+          arguments: { project_id: markdownProjectId },
+        }),
+      );
+      expect(info1).toContain("style: serif | styleSheet: theme.css");
+
+      const clearSheet = await client.callTool({
+        name: "set_markdown_style",
+        arguments: { project_id: markdownProjectId, style_sheet: null },
+      });
+      expect(isToolError(clearSheet)).toBe(false);
+      expect(callText(clearSheet)).toBe("ok | style_sheet:none");
+
+      const info2 = callText(
+        await client.callTool({
+          name: "get_project",
+          arguments: { project_id: markdownProjectId },
+        }),
+      );
+      expect(info2).toContain("style: serif");
+      expect(info2).not.toContain("styleSheet:");
+    } finally {
+      await close();
+    }
+  });
+});
+
+describe("queuePdfBackend fast disk cache and timeout", () => {
+  test("returns cached render without enqueueing a job, and handles timeout cleanly", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "pdf-backend-cache-"));
+    try {
+      const pdfHash = "c".repeat(64);
+      const cacheDir = join(dir, `pdf-${pdfHash}`);
+      await mkdir(cacheDir, { recursive: true });
+      const png = Buffer.from("cached-png");
+      await writeFile(join(cacheDir, "p2-120.png"), png);
+      await writeFile(join(cacheDir, "pages.txt"), "5\n");
+
+      const remove = vi.fn(async () => {});
+      const add = vi.fn(async () => ({
+        waitUntilFinished: async () => {
+          throw new Error("Job wait timed out before finishing");
+        },
+        getState: async () => "waiting",
+        remove,
+      }));
+      const events: Parameters<typeof queuePdfBackend>[1] = Object.create(null);
+      const backend = queuePdfBackend({ add }, events, dir);
+      const cached = await backend.inspect({ kind: "render", pdfHash, page: 2, dpi: 120 });
+      expect(cached).toEqual({
+        kind: "render",
+        page: 2,
+        totalPages: 5,
+        cacheFile: `pdf-${pdfHash}/p2-120.png`,
+        size: png.length,
+      });
+      expect(add).not.toHaveBeenCalled();
+      expect(backend.cachePath(`pdf-${pdfHash}/p2-120.png`)).toBe(join(cacheDir, "p2-120.png"));
+
+      const timedOut = await backend.inspect({ kind: "render", pdfHash, page: 3, dpi: 120 });
+      expect(timedOut).toEqual({ kind: "error", message: "PDF inspection timed out" });
+      expect(add).toHaveBeenCalledTimes(1);
+      expect(remove).toHaveBeenCalledTimes(1);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("HTTP PUT /api/mcp/projects/:id/files/*", () => {
+  test("enforces auth, scope, role, allowlist, path validation, conflict, storage quota, and puts blob in doc", async () => {
+    const readOnlyTok = (
+      await createToken(users.owner, { name: "RO Upload", scopes: ["projects:read"] })
+    ).json<CreatedAccessToken>();
+    const viewerTok = (
+      await createToken(users.viewer, { name: "Viewer Upload", scopes: ["files:write"] })
+    ).json<CreatedAccessToken>();
+    const scopedTok = (
+      await createToken(users.owner, {
+        name: "Scoped Upload",
+        scopes: ["files:write"],
+        projectIds: [latexProjectId],
+      })
+    ).json<CreatedAccessToken>();
+    const ownerTok = (
+      await createToken(users.owner, { name: "Owner Upload", scopes: ["files:write"] })
+    ).json<CreatedAccessToken>();
+
+    const noAuth = await app.inject({
+      method: "PUT",
+      url: `/api/mcp/projects/${latexProjectId}/files/img/new.png`,
+      headers: { "content-type": "application/octet-stream" },
+      payload: Buffer.from("abc"),
+    });
+    expect(noAuth.statusCode).toBe(401);
+    expect(noAuth.headers["www-authenticate"]).toBe("Bearer");
+
+    const noScope = await app.inject({
+      method: "PUT",
+      url: `/api/mcp/projects/${latexProjectId}/files/img/new.png`,
+      headers: {
+        authorization: `Bearer ${readOnlyTok.token}`,
+        "content-type": "application/octet-stream",
+      },
+      payload: Buffer.from("abc"),
+    });
+    expect(noScope.statusCode).toBe(403);
+
+    const viewerRes = await app.inject({
+      method: "PUT",
+      url: `/api/mcp/projects/${latexProjectId}/files/img/new.png`,
+      headers: {
+        authorization: `Bearer ${viewerTok.token}`,
+        "content-type": "application/octet-stream",
+      },
+      payload: Buffer.from("abc"),
+    });
+    expect(viewerRes.statusCode).toBe(403);
+
+    const allowlistRes = await app.inject({
+      method: "PUT",
+      url: `/api/mcp/projects/${secondProjectId}/files/img/new.png`,
+      headers: {
+        authorization: `Bearer ${scopedTok.token}`,
+        "content-type": "application/octet-stream",
+      },
+      payload: Buffer.from("abc"),
+    });
+    expect(allowlistRes.statusCode).toBe(404);
+
+    const badPath = await app.inject({
+      method: "PUT",
+      url: `/api/mcp/projects/${latexProjectId}/files/img/.hidden.png`,
+      headers: {
+        authorization: `Bearer ${ownerTok.token}`,
+        "content-type": "application/octet-stream",
+      },
+      payload: Buffer.from("abc"),
+    });
+    expect(badPath.statusCode).toBe(400);
+
+    const badEncoded = await app.inject({
+      method: "PUT",
+      url: `/api/mcp/projects/${latexProjectId}/files/img/bad%20name.png`,
+      headers: {
+        authorization: `Bearer ${ownerTok.token}`,
+        "content-type": "application/octet-stream",
+      },
+      payload: Buffer.from("abc"),
+    });
+    expect(badEncoded.statusCode).toBe(400);
+
+    const wrongType = await app.inject({
+      method: "PUT",
+      url: `/api/mcp/projects/${latexProjectId}/files/img/new.png`,
+      headers: {
+        authorization: `Bearer ${ownerTok.token}`,
+        "content-type": "application/json",
+      },
+      payload: { hello: "world" },
+    });
+    expect(wrongType.statusCode).toBe(415);
+
+    const textConflict = await app.inject({
+      method: "PUT",
+      url: `/api/mcp/projects/${latexProjectId}/files/main.tex`,
+      headers: {
+        authorization: `Bearer ${ownerTok.token}`,
+        "content-type": "application/octet-stream",
+      },
+      payload: Buffer.from("binary-bytes"),
+    });
+    expect(textConflict.statusCode).toBe(409);
+
+    const overQuota = await app.inject({
+      method: "PUT",
+      url: `/api/mcp/projects/${latexProjectId}/files/img/huge.bin`,
+      headers: {
+        authorization: `Bearer ${ownerTok.token}`,
+        "content-type": "application/octet-stream",
+      },
+      payload: Buffer.alloc(1024 * 1024 + 100, 7),
+    });
+    expect(overQuota.statusCode).toBe(413);
+
+    const payload = Buffer.from("png-image-content-v1");
+    const expectedHash = createHash("sha256").update(payload).digest("hex");
+    const okRes = await app.inject({
+      method: "PUT",
+      url: `/api/mcp/projects/${latexProjectId}/files/figures/chart.png`,
+      headers: {
+        authorization: `Bearer ${ownerTok.token}`,
+        "content-type": "application/octet-stream",
+      },
+      payload,
+    });
+    expect(okRes.statusCode, okRes.body).toBe(200);
+    expect(okRes.json()).toEqual({
+      ok: true,
+      path: "figures/chart.png",
+      hash: expectedHash,
+      size: payload.length,
+    });
+
+    const docFiles = listFiles(docs.get(latexProjectId)!);
+    const uploaded = docFiles.find((f) => f.path === "figures/chart.png");
+    expect(uploaded).toBeDefined();
+    expect(uploaded?.kind).toBe("blob");
+    if (uploaded?.kind === "blob") {
+      expect(uploaded.hash).toBe(expectedHash);
+      expect(uploaded.size).toBe(payload.length);
     }
   });
 });

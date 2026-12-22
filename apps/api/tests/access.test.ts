@@ -24,6 +24,7 @@ import { buildApp } from "../src/app.ts";
 import { memoryRateLimits, RATE_LIMITS } from "../src/lib/rate-limit.ts";
 import type { CompileBackend } from "../src/features/compile/compile.backend.ts";
 import { memoryCompileLogs } from "../src/features/compile/compile.logs.ts";
+import type { PdfInspectBackend } from "../src/features/compile/pdf.backend.ts";
 
 const DB_URL =
   process.env.TEST_DATABASE_URL ?? "postgres://backslash:backslash@127.0.0.1:5432/backslash_test";
@@ -44,6 +45,11 @@ const compile: CompileBackend = {
     return { jobId, status: "success", log: "", errors: [] };
   },
   outputPath: () => join(import.meta.dirname, "access.test.ts"),
+};
+
+const pdf: PdfInspectBackend = {
+  inspect: async () => ({ kind: "error", message: "unused" }),
+  cachePath: () => "",
 };
 
 type User = { cookie: string; id: string };
@@ -148,6 +154,7 @@ beforeAll(async () => {
     events: { accessChanged: async (id) => void revoked.push(id) },
     compile,
     compileLogs: memoryCompileLogs(),
+    pdf,
     snapshots: async (id) => {
       const doc = docs.get(id);
       return doc ? Y.encodeStateAsUpdate(doc) : null;

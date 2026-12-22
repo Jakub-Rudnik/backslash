@@ -19,6 +19,8 @@ const SERVER_INSTRUCTIONS = [
   "Read files before editing; prefer edit_file over write_file (edits sync live to collaborators).",
   "Use compile to verify LaTeX projects (Markdown projects render in the browser and do not compile).",
   "Pass log to get_compile_result only when compile errors need more detail.",
+  "Use render_pdf_page, extract_pdf_text, and synctex_lookup to inspect compiled PDFs.",
+  "Upload binary files via PUT /api/mcp/projects/<id>/files/<path> with Content-Type: application/octet-stream and Bearer auth.",
   "Also available: backslash:// file and compile-log resources, plus the fix-compile-errors prompt.",
 ].join(" ");
 
