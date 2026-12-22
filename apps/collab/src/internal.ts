@@ -108,6 +108,12 @@ export function internalServer(
         let result: DocOpResult | undefined;
         const connection = await hocuspocus.openDirectConnection(id.data);
         try {
+          if (isOversized(id.data)) {
+            return sendJson(res, 413, {
+              code: "too_large",
+              error: "Project is over the size limit and read-only",
+            });
+          }
           await connection.transact((doc) => {
             result = applyOps(doc, parsed.data.type, parsed.data.ops);
           });

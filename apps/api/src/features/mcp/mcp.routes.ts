@@ -57,12 +57,20 @@ export async function mcpRoutes(app: FastifyInstance, deps: McpRoutesOptions) {
   });
 
   app.post("/mcp", { bodyLimit: MCP_BODY_LIMIT }, async (req, reply) => {
+    if (!(await rateLimit(deps.rateLimits, req, reply, "api"))) return reply;
     const principal = await authenticateMcp(deps.db, req.headers.authorization);
     if (!principal) {
       return reply
         .code(401)
         .header("WWW-Authenticate", "Bearer")
         .send({ error: "Invalid or missing access token" });
+    }
+    const mcpDecision = await consumeRateLimit(deps.rateLimits, `user:${principal.user.id}`, "mcp");
+    if (!mcpDecision.allowed) {
+      return reply
+        .code(429)
+        .header("Retry-After", String(mcpDecision.retryAfter))
+        .send({ error: "Rate limit exceeded" });
     }
 
     const transport = new StreamableHTTPServerTransport({
@@ -100,6 +108,7 @@ export async function mcpRoutes(app: FastifyInstance, deps: McpRoutesOptions) {
   });
 
   app.put("/mcp/projects/:id/files/*", async (req, reply) => {
+    if (!(await rateLimit(deps.rateLimits, req, reply, "api"))) return reply;
     const principal = await authenticateMcp(deps.db, req.headers.authorization);
     if (!principal) {
       return reply

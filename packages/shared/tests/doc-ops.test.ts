@@ -469,4 +469,14 @@ test("replace_all preflights projected size before mutating and __proto__ path r
   expect(Object.getPrototypeOf(created.versions)).toBeNull();
   expect(Object.prototype.hasOwnProperty.call(created.versions, "__proto__")).toBe(true);
   expect(created.versions["__proto__"]).toBe(fileVersion("safe"));
+
+  const deepDoc = new Y.Doc();
+  const longName = `${"x".repeat(249)}.tex`;
+  createFile(deepDoc, `a/${longName}`, "keep");
+  expectDocOpError(
+    () => applyOps(deepDoc, "latex", [{ op: "movePath", from: "a", to: "bb" }]),
+    "invalid",
+    /too long/,
+  );
+  expect(textOf(deepDoc, `a/${longName}`)).toBe("keep");
 });

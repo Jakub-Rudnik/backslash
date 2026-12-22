@@ -84,6 +84,10 @@ function mcpAgentPrompt(created: CreatedAccessToken) {
       ? "all projects"
       : `${created.projectIds.length} selected ${created.projectIds.length === 1 ? "project" : "projects"}`;
 
+  const verify = created.scopes.includes("projects:read")
+    ? "verify the connection by calling list_projects"
+    : "verify the connection by listing the available MCP tools";
+
   return [
     `Set up the Backslash MCP server for my environment using the instructions at ${mcpSetupUrl()}.`,
     "",
@@ -92,7 +96,7 @@ function mcpAgentPrompt(created: CreatedAccessToken) {
     `- Scopes: ${created.scopes.join(", ")}`,
     `- Project access: ${access}`,
     "",
-    "Configure it for the MCP client you are running in without committing the token to git, then verify the connection by calling list_projects.",
+    `Configure it for the MCP client you are running in without committing the token to git, then ${verify}.`,
   ].join("\n");
 }
 

@@ -958,6 +958,40 @@ describe("MCP tools, resources, and prompt flows", () => {
       expect(truncatedLog).not.toContain(`\n${reportedLast + 1}: L${reportedLast + 1} `);
 
       nextCompileOutcome = async () => ({
+        status: "success",
+        log: `HUGE ${"y".repeat(40 * 1024)}`,
+        errors: [],
+      });
+      await client.callTool({
+        name: "compile",
+        arguments: { project_id: latexProjectId },
+      });
+      const hugeSingleLine = callText(
+        await client.callTool({
+          name: "get_compile_result",
+          arguments: { project_id: latexProjectId, log: { offset: 1, limit: 1 } },
+        }),
+      );
+      expect(hugeSingleLine).toContain("... [log output truncated at 32KB]");
+      expect(Buffer.byteLength(hugeSingleLine, "utf8")).toBeLessThan(34 * 1024);
+
+      nextCompileOutcome = async () => {
+        throw new Error("simulated backend failure");
+      };
+      await client.callTool({
+        name: "compile",
+        arguments: { project_id: latexProjectId },
+      });
+      const staleLogResult = callText(
+        await client.callTool({
+          name: "get_compile_result",
+          arguments: { project_id: latexProjectId, log: {} },
+        }),
+      );
+      expect(staleLogResult).toContain("log: unavailable");
+      expect(staleLogResult).not.toContain("HUGE ");
+
+      nextCompileOutcome = async () => ({
         status: "error",
         log: "! Undefined control sequence.\nl.3 Second line.\n",
         errors: [

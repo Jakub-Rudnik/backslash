@@ -138,7 +138,11 @@ function formatLogSlice(seq: number, rawLog: string, opts: LogSliceOptions): str
   for (const entry of selected) {
     const formatted = `${entry.line}: ${entry.text}`;
     const size = Buffer.byteLength(formatted, "utf8") + 1;
-    if (emitted > 0 && bytes + size > LOG_MAX_BYTES) {
+    if (bytes + size > LOG_MAX_BYTES) {
+      if (emitted === 0) {
+        out.push(truncateUtf8(formatted, LOG_MAX_BYTES));
+        emitted = 1;
+      }
       out.push("... [log output truncated at 32KB]");
       break;
     }
@@ -306,7 +310,7 @@ export const compileTools: McpTool[] = [
 
       if (log !== undefined) {
         const entry = await deps.compileLogs.get(projectId);
-        if (!entry) {
+        if (!entry || entry.seq !== latest.seq) {
           parts.push("log: unavailable (expired or not recorded).");
         } else {
           parts.push(formatLogSlice(entry.seq, entry.log, log));

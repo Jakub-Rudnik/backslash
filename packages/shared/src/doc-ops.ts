@@ -325,9 +325,22 @@ function applyMovePath(doc: Y.Doc, op: z.infer<typeof MovePathOp>, touchedIds: S
   }
   const folders = listFolders(doc, files);
   const movedFiles = files.filter((f) => isInFolder(f.path, op.from));
+  const movedFolders = folders.filter((d) => isInFolder(d, op.from));
   const hasFolder = folders.some((d) => d === op.from || isInFolder(d, op.from));
   if (!hasFolder && movedFiles.length === 0) {
     throw new DocOpError("not_found", `Path not found: ${op.from}`);
+  }
+  for (const f of movedFiles) {
+    const nextPath = op.to + f.path.slice(op.from.length);
+    if (!FilePath.safeParse(nextPath).success) {
+      throw new DocOpError("invalid", `Resulting file path is invalid or too long: ${nextPath}`);
+    }
+  }
+  for (const d of movedFolders) {
+    const nextPath = op.to + d.slice(op.from.length);
+    if (!FilePath.safeParse(nextPath).success) {
+      throw new DocOpError("invalid", `Resulting folder path is invalid or too long: ${nextPath}`);
+    }
   }
   wrapPathMutation(() => renameFolder(doc, op.from, op.to));
   for (const f of movedFiles) {
