@@ -24,6 +24,7 @@ export const OUTPUT = "output";
 const READ_ONLY_PATHS = [
   "/usr",
   "/opt",
+  "/etc/alternatives",
   "/etc/texmf",
   "/etc/fonts",
   "/etc/ld.so.cache",
