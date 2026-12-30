@@ -15,7 +15,7 @@ import {
   type PageViewport,
   type RenderTask,
 } from "pdfjs-dist";
-import { openPdf, resetPdfWorker } from "@/features/compile/open-pdf";
+import { openPdf } from "@/features/compile/open-pdf";
 
 const RENDER_MARGIN = "100% 0px";
 const HIGHLIGHT_PADDING = 1;
@@ -89,9 +89,15 @@ export function PdfViewer({
     let cancelled = false;
     let task: PDFDocumentLoadingTask | null = null;
     const controller = new AbortController();
+    const discard = () => {
+      cancelled = true;
+      if (task && shownTask.current === task) return;
+      controller.abort();
+      void task?.destroy();
+    };
     const fail = (err: unknown) => {
       if (cancelled) return;
-      resetPdfWorker();
+      discard();
       setError(err instanceof Error ? err.message : String(err));
     };
     async function load(url: string) {
@@ -105,12 +111,7 @@ export function PdfViewer({
       setLoaded({ url, task: opened, pdf, sizes });
     }
     load(url).catch(fail);
-    return () => {
-      cancelled = true;
-      if (task && shownTask.current === task) return;
-      controller.abort();
-      void task?.destroy();
-    };
+    return discard;
   }, [url]);
 
   useEffect(() => {

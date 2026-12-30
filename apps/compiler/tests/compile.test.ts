@@ -35,11 +35,14 @@ describe.skipIf(!available)("project build cache", () => {
     await rm(root, { recursive: true, force: true });
   });
 
-  const compile = (projectId: string, content: string) =>
+  const compile = (projectId: string, content: string, others: Record<string, string> = {}) =>
     compileJob(`job${jobs++}`, {
       projectId,
       mainFile: "main.tex",
-      files: [{ path: "main.tex", content }],
+      files: Object.entries({ "main.tex": content, ...others }).map(([path, text]) => ({
+        path,
+        content: text,
+      })),
     });
   const cached = (projectId: string) => readdir(join(root, "cache", projectId)).catch(() => []);
 
@@ -61,6 +64,15 @@ describe.skipIf(!available)("project build cache", () => {
     expect((await compile(id, source(heading, macro))).status).toBe("success");
     const result = await compile(id, source("\\tableofcontents\\section{One}"));
     expect(result).toMatchObject({ status: "success", errors: [] });
+  });
+
+  test("may be incomplete", async () => {
+    const id = "incompletecache1";
+    const bib = { "refs.bib": "@book{a, author={A}, title={T}, publisher={P}, year={2020}}" };
+    const cite = "\\cite{a}\\bibliographystyle{plain}\\bibliography{refs}";
+    expect((await compile(id, source(cite), bib)).status).toBe("success");
+    await rm(join(root, "cache", id, "output.aux"));
+    expect((await compile(id, source(`Edited ${cite}`), bib)).status).toBe("success");
   });
 
   test("is not trusted after two failures in a row", async () => {

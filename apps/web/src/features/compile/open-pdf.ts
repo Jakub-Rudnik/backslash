@@ -13,42 +13,76 @@ const MIN_PROGRESSIVE_SIZE = 512 * 1024;
 
 let sharedWorker: PDFWorker | null = null;
 
-export function resetPdfWorker() {
-  sharedWorker = null;
+function pdfWorker() {
+  if (sharedWorker) return sharedWorker;
+  const worker = new PDFWorker();
+  sharedWorker = worker;
+  worker.promise.catch(() => {
+    if (sharedWorker === worker) sharedWorker = null;
+  });
+  return worker;
 }
 
 class PdfDownload extends PDFDataRangeTransport {
   readonly #url: string;
   readonly #controller: AbortController;
+  readonly #onError: (err: unknown) => void;
+  #streamError: unknown = null;
+  #rangeFailed = false;
 
-  constructor(url: string, length: number, controller: AbortController) {
+  constructor(
+    url: string,
+    length: number,
+    controller: AbortController,
+    onError: (err: unknown) => void,
+  ) {
     super(length, null);
     this.#url = url;
     this.#controller = controller;
+    this.#onError = onError;
   }
 
   async stream(body: ReadableStream<Uint8Array>) {
-    const reader = body.getReader();
-    for (let chunk = await reader.read(); !chunk.done; chunk = await reader.read()) {
-      this.onDataProgressiveRead(chunk.value);
+    try {
+      const reader = body.getReader();
+      for (let chunk = await reader.read(); !chunk.done; chunk = await reader.read()) {
+        this.onDataProgressiveRead(chunk.value);
+      }
+      this.onDataProgressiveDone();
+    } catch (err) {
+      this.#streamError = err;
+      this.#reportMissingData();
     }
-    this.onDataProgressiveDone();
   }
 
   override requestDataRange(begin: number, end: number) {
-    void fetch(this.#url, {
-      cache: "no-store",
-      headers: { Range: `bytes=${begin}-${end - 1}` },
-      signal: this.#controller.signal,
-    })
-      .then(async (res) => {
-        if (res.status === 206) this.onDataRange(begin, new Uint8Array(await res.arrayBuffer()));
-      })
-      .catch(() => {});
+    void this.#fetchRange(begin, end).catch(() => {
+      this.#rangeFailed = true;
+      this.#reportMissingData();
+    });
   }
 
   override abort() {
     this.#controller.abort();
+  }
+
+  async #fetchRange(begin: number, end: number) {
+    const res = await fetch(this.#url, {
+      cache: "no-store",
+      headers: { Range: `bytes=${begin}-${end - 1}` },
+      signal: this.#controller.signal,
+    });
+    if (res.status !== 206) {
+      await res.body?.cancel();
+      throw new Error(`Range request failed (${res.status})`);
+    }
+    this.onDataRange(begin, new Uint8Array(await res.arrayBuffer()));
+  }
+
+  #reportMissingData() {
+    if (this.#streamError && this.#rangeFailed && !this.#controller.signal.aborted) {
+      this.#onError(this.#streamError);
+    }
   }
 }
 
@@ -57,15 +91,16 @@ export async function openPdf(
   controller: AbortController,
   onError: (err: unknown) => void,
 ): Promise<PDFDocumentLoadingTask> {
-  sharedWorker ??= new PDFWorker();
-  const worker = sharedWorker;
+  const worker = pdfWorker();
   const res = await fetch(url, { signal: controller.signal });
   if (!res.ok || !res.body) throw new Error(`Couldn't load the PDF (${res.status})`);
   const length = Number(res.headers.get("Content-Length"));
-  if (res.headers.has("Content-Encoding") || length < MIN_PROGRESSIVE_SIZE) {
+  const ranged =
+    res.headers.get("Accept-Ranges") === "bytes" && !res.headers.has("Content-Encoding");
+  if (!ranged || !(length >= MIN_PROGRESSIVE_SIZE)) {
     return getDocument({ data: await res.arrayBuffer(), worker });
   }
-  const range = new PdfDownload(url, length, controller);
-  range.stream(res.body).catch(onError);
+  const range = new PdfDownload(url, length, controller, onError);
+  void range.stream(res.body);
   return getDocument({ range, worker });
 }

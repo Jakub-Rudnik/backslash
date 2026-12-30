@@ -43,6 +43,23 @@ describe("PDF delta", () => {
     expect(await pdfDelta(missing, { path: join(dir, "next"), size: 10 })).toBeNull();
   });
 
+  test("shares work between viewers and caps how many deltas run at once", async () => {
+    const pdfs = await Promise.all(
+      ["a", "b", "c", "d"].map(async (name) => {
+        const path = join(dir, name);
+        await writeFile(path, randomBytes(200_000));
+        return { path, hash: "0".repeat(64), size: 200_000 };
+      }),
+    );
+    const [a, b, c, d] = pdfs;
+    const first = pdfDelta(a!, b!);
+    expect(pdfDelta(a!, b!)).toBe(first);
+    const second = pdfDelta(a!, c!);
+    expect(await pdfDelta(a!, d!)).toBeNull();
+    expect(await Promise.all([first, second])).not.toContain(null);
+    expect(await pdfDelta(a!, d!)).not.toBeNull();
+  });
+
   test("reads the offered dictionary only when the browser accepts dcz", () => {
     const hash = digest(Buffer.from("pdf"));
     const offered = `:${hash.toString("base64")}:`;

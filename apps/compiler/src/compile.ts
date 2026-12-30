@@ -1,5 +1,5 @@
 import { ProjectId, type CompileJobData, type CompileResult } from "@backslash/shared";
-import { copyFile, mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, readFile, rm, stat, utimes, writeFile } from "node:fs/promises";
 import { dirname, join, resolve, sep } from "node:path";
 import { saveCache } from "./cache.ts";
 import { env } from "./config.ts";
@@ -15,6 +15,16 @@ const suspectCaches = new Set<string>();
 async function exists(path: string) {
   try {
     await stat(path);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function markUsed(cacheDir: string) {
+  const now = new Date();
+  try {
+    await utimes(cacheDir, now, now);
     return true;
   } catch {
     return false;
@@ -62,7 +72,7 @@ export async function compileJob(
   try {
     await mkdir(inputDir, { recursive: true });
     await writeFiles(inputDir, files);
-    const cached = await exists(cacheDir);
+    const cached = await markUsed(cacheDir);
     const first = await build(cached ? cacheDir : null);
     if (!cached || !isLatexError(first)) {
       await updateCache(first, outputDir, cacheDir, files, jobId);

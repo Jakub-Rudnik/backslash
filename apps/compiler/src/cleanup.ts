@@ -3,15 +3,16 @@ import { join } from "node:path";
 
 async function listDirs(root: string) {
   const entries = await readdir(root, { withFileTypes: true }).catch(() => []);
-  return Promise.all(
+  const dirs = await Promise.all(
     entries
       .filter((e) => e.isDirectory())
       .map(async (e) => {
         const path = join(root, e.name);
-        const { mtimeMs } = await stat(path);
-        return { path, mtimeMs };
+        const info = await stat(path).catch(() => null);
+        return info && { path, mtimeMs: info.mtimeMs };
       }),
   );
+  return dirs.filter((dir) => dir !== null);
 }
 
 async function sizeOf(dir: string) {
