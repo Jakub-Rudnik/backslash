@@ -48,7 +48,7 @@ export async function pdfDelta(
 ): Promise<Buffer | null> {
   const base = await stat(dictionary.path).catch(() => null);
   if (!base?.isFile() || Math.max(base.size, target.size) > MAX_DELTA_SOURCE) return null;
-  if (target.size > Math.max(MIN_BROWSER_WINDOW, base.size * 1.25)) return null;
+  if (target.size >= Math.max(MIN_BROWSER_WINDOW, base.size * 1.25)) return null;
   const [from, to] = await Promise.all([
     readFile(dictionary.path).catch(() => null),
     readFile(target.path),
