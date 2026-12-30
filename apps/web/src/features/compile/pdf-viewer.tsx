@@ -9,17 +9,13 @@ import {
   type RefObject,
 } from "react";
 import {
-  GlobalWorkerOptions,
-  getDocument,
   RenderingCancelledException,
   type PDFDocumentLoadingTask,
   type PDFDocumentProxy,
   type PageViewport,
   type RenderTask,
 } from "pdfjs-dist";
-import workerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
-
-GlobalWorkerOptions.workerSrc = workerUrl;
+import { openPdf, resetPdfWorker } from "@/features/compile/open-pdf";
 
 const RENDER_MARGIN = "100% 0px";
 const HIGHLIGHT_PADDING = 1;
@@ -91,20 +87,29 @@ export function PdfViewer({
   useEffect(() => {
     if (!url) return;
     let cancelled = false;
-    const task = getDocument({ url });
-    task.promise
-      .then(async (pdf) => {
-        const sizes = await pageSizes(pdf);
-        if (cancelled) return;
-        setError(null);
-        setLoaded({ url, task, pdf, sizes });
-      })
-      .catch((err: unknown) => {
-        if (!cancelled) setError(err instanceof Error ? err.message : String(err));
-      });
+    let task: PDFDocumentLoadingTask | null = null;
+    const controller = new AbortController();
+    const fail = (err: unknown) => {
+      if (cancelled) return;
+      resetPdfWorker();
+      setError(err instanceof Error ? err.message : String(err));
+    };
+    async function load(url: string) {
+      const opened = await openPdf(url, controller, fail);
+      if (cancelled) return opened.destroy();
+      task = opened;
+      const pdf = await opened.promise;
+      const sizes = await pageSizes(pdf);
+      if (cancelled) return;
+      setError(null);
+      setLoaded({ url, task: opened, pdf, sizes });
+    }
+    load(url).catch(fail);
     return () => {
       cancelled = true;
-      if (shownTask.current !== task) void task.destroy();
+      if (task && shownTask.current === task) return;
+      controller.abort();
+      void task?.destroy();
     };
   }, [url]);
 
