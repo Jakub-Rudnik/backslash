@@ -43,6 +43,10 @@ const ARGUMENT_BEFORE = new RegExp(
 const LOOKBEHIND = 300;
 const COMMENT = /(?:^|[^\\])(?:\\\\)*%/;
 
+export function inComment(before: string) {
+  return COMMENT.test(before.slice(before.lastIndexOf("\n") + 1));
+}
+
 export type PathContext = {
   argument: PathArgument;
   from: number;
@@ -50,7 +54,7 @@ export type PathContext = {
 };
 
 export function findPathContext(before: string, after: string, pos: number): PathContext | null {
-  if (COMMENT.test(before.slice(before.lastIndexOf("\n") + 1))) return null;
+  if (inComment(before)) return null;
   const match = ARGUMENT_BEFORE.exec(before);
   if (!match) return null;
   const [, command, leading, typed] = match;

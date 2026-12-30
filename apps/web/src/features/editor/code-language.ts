@@ -6,6 +6,7 @@ import { Prec, type Extension } from "@codemirror/state";
 import { keymap } from "@codemirror/view";
 import { latex, latexLanguage } from "codemirror-lang-latex";
 import { fileCompletionSource, openInInsertedPathArgument } from "./file-completion";
+import { listingCompletionSource } from "./listing-completion";
 import { insertLink, toggleBold, toggleItalic } from "./markdown-format";
 
 export interface FileList {
@@ -86,6 +87,7 @@ export function resolveLanguage(files: FileList): ResolvedLanguage {
       initial: [
         latex({ enableAutocomplete: false }),
         latexLanguage.data.of({ autocomplete: source }),
+        latexLanguage.data.of({ autocomplete: listingCompletionSource }),
         openInInsertedPathArgument,
       ],
       load: null,
