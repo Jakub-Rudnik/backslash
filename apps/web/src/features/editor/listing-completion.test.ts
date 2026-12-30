@@ -40,4 +40,11 @@ describe("listing completion", () => {
     expect(labels("\\begin{lst")).toEqual(["\\begin{lstlisting}"]);
     expect(labels("\\begin{fig")).toBeNull();
   });
+
+  test("offers nothing after a finished value, for unknown options or inside a listing", () => {
+    expect(labels("\\lstset{language={Python}", true)).toBeNull();
+    expect(labels("\\lstset{constructor=x")).toBeNull();
+    expect(labels("\\begin{lstlisting}\n\\begin{lst")).toBeNull();
+    expect(labels("\\begin{lstlisting}\nx\n\\end{lstlisting}\n\\begin{lst")).toHaveLength(1);
+  });
 });

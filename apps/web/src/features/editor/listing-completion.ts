@@ -40,15 +40,15 @@ const LANGUAGES = [
 
 const BOOLEANS = ["true", "false"];
 
-const VALUES: Record<string, readonly string[]> = {
-  language: LANGUAGES,
-  numbers: ["left", "right", "none"],
-  frame: ["single", "lines", "tb", "shadowbox", "none"],
-  captionpos: ["t", "b"],
-  breaklines: BOOLEANS,
-  showstringspaces: BOOLEANS,
-  float: ["htbp"],
-};
+const VALUES = new Map<string, readonly string[]>([
+  ["language", LANGUAGES],
+  ["numbers", ["left", "right", "none"]],
+  ["frame", ["single", "lines", "tb", "shadowbox", "none"]],
+  ["captionpos", ["t", "b"]],
+  ["breaklines", BOOLEANS],
+  ["showstringspaces", BOOLEANS],
+  ["float", ["htbp"]],
+]);
 
 const KEYS: Record<string, string> = {
   caption: "caption={${}}",
@@ -81,10 +81,14 @@ export type ListingOptionContext = {
   used: string[];
 };
 
+function inListing(before: string) {
+  return before.lastIndexOf(TEMPLATE_LABEL) > before.lastIndexOf("\\end{lstlisting}");
+}
+
 export function findListingOption(before: string): ListingOptionContext | null {
   if (inComment(before)) return null;
   const match = BRACKET_OPTIONS.exec(before) ?? LSTSET_OPTIONS.exec(before);
-  if (!match) return null;
+  if (!match || match[1]!.trimEnd().endsWith("}")) return null;
   const parts = match[1]!.replace(/\{[^{}]*\}/g, "").split(",");
   const current = parts.pop()!.trimStart();
   const used = parts.map((part) => part.split("=")[0]!.trim()).filter(Boolean);
@@ -99,7 +103,7 @@ export function findListingOption(before: string): ListingOptionContext | null {
 
 function optionCompletions({ key, used }: ListingOptionContext): Completion[] {
   if (key !== null) {
-    return (VALUES[key] ?? []).map((label) => ({ label, type: "constant" }));
+    return (VALUES.get(key) ?? []).map((label) => ({ label, type: "constant" }));
   }
   return Object.entries(KEYS)
     .filter(([label]) => !used.includes(label))
@@ -127,7 +131,8 @@ export function listingCompletionSource(context: CompletionContext): CompletionR
   }
 
   const typed = COMMAND_START.exec(before)?.[0];
-  if (!typed || !TEMPLATE_LABEL.startsWith(typed) || inComment(before)) return null;
+  if (!typed || !TEMPLATE_LABEL.startsWith(typed)) return null;
+  if (inComment(before) || inListing(before)) return null;
   return {
     from: context.pos - typed.length,
     options: [
