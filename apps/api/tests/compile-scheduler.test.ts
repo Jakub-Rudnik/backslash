@@ -93,11 +93,31 @@ test("requests during a compile collapse into one more compile of the latest sta
   expect(runs).toHaveLength(2);
 });
 
-test("projects compile independently", async () => {
+test("different users' projects compile independently", async () => {
   const { scheduler, runs } = setup();
   void scheduler.request("p1", ann);
-  void scheduler.request("p2", ann);
+  void scheduler.request("p2", bob);
   await expect.poll(() => runs.length).toBe(2);
+});
+
+test("one user's projects compile one after another without holding up others", async () => {
+  const { scheduler, runs, published } = setup();
+  await scheduler.request("p1", ann);
+  await scheduler.request("p2", ann);
+  await scheduler.request("p3", ann);
+  await scheduler.request("p4", bob);
+  await expect.poll(() => runs.length).toBe(2);
+
+  runs[1]!.finish();
+  await expect.poll(() => published.map((b) => b.by)).toEqual(["Bob"]);
+  expect(runs).toHaveLength(2);
+
+  runs[0]!.finish(new CompileTimeoutError());
+  await expect.poll(() => runs.length).toBe(3);
+  runs[2]!.finish();
+  await expect.poll(() => runs.length).toBe(4);
+  runs[3]!.finish();
+  await expect.poll(() => published.length).toBe(4);
 });
 
 test("failures are published as error results and don't block the next compile", async () => {

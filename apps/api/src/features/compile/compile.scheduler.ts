@@ -46,6 +46,17 @@ export function compileScheduler({
   const queues = new Map<string, ProjectQueue>();
   const latestBuilds = new Map<string, SharedBuild>();
   const waiters = new Map<string, Set<Waiter>>();
+  const userTurns = new Map<string, Promise<void>>();
+
+  async function inUserTurn(userId: string, task: () => Promise<void>) {
+    const turn = (userTurns.get(userId) ?? Promise.resolve()).then(task);
+    userTurns.set(userId, turn);
+    try {
+      await turn;
+    } finally {
+      if (userTurns.get(userId) === turn) userTurns.delete(userId);
+    }
+  }
 
   function notifyWaiters(projectId: string, build: SharedBuild) {
     const prev = latestBuilds.get(projectId);
@@ -130,7 +141,7 @@ export function compileScheduler({
         log.error({ err, projectId }, "compile number failed");
         return null;
       });
-      if (number !== null) await compile(projectId, number, by);
+      if (number !== null) await inUserTurn(by.id, () => compile(projectId, number, by));
     }
     queues.delete(projectId);
   }
