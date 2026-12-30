@@ -42,12 +42,23 @@ WORKDIR /app/apps/${APP}
 USER backslash
 CMD ["node", "dist/index.mjs"]
 
+FROM debian:trixie-slim AS newtx
+WORKDIR /tmp/newtx
+RUN apt-get update \
+  && apt-get download texlive-fonts-extra \
+  && dpkg-deb -x texlive-fonts-extra_*.deb . \
+  && mkdir /texmf \
+  && cd usr/share/texlive/texmf-dist \
+  && find fonts tex -type d -name newtx -exec cp -r --parents {} /texmf/ \;
+
 FROM node AS compiler
 ARG DEBIAN_FRONTEND=noninteractive
 RUN apt-get update \
-  && apt-get install -y --no-install-recommends biber bubblewrap cm-super latexmk lmodern poppler-utils \
-    texlive-latex-recommended texlive-latex-extra texlive-fonts-recommended texlive-science texlive-lang-polish texlive-bibtex-extra \
+  && apt-get install -y --no-install-recommends biber bubblewrap cm-super latexmk lmodern poppler-utils tex-gyre \
+    texlive-latex-recommended texlive-latex-extra texlive-fonts-recommended texlive-science texlive-lang-polish texlive-bibtex-extra texlive-plain-generic \
   && rm -rf /var/lib/apt/lists/*
+COPY --from=newtx /texmf /usr/local/share/texmf
+RUN mktexlsr /usr/local/share/texmf && updmap-sys --enable Map=newtx.map
 COPY --from=deps /app /app
 COPY --from=build /app/packages/shared/src /app/packages/shared/src
 COPY --from=build /app/apps/compiler/dist /app/apps/compiler/dist
