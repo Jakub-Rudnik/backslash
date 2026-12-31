@@ -43,13 +43,16 @@ USER backslash
 CMD ["node", "dist/index.mjs"]
 
 FROM debian:trixie-slim AS extra-fonts
-WORKDIR /tmp/extra-fonts
+WORKDIR /texmf
 RUN apt-get update \
   && apt-get download texlive-fonts-extra \
-  && dpkg-deb -x texlive-fonts-extra_*.deb . \
-  && mkdir /texmf \
-  && cd usr/share/texlive/texmf-dist \
-  && find fonts tex -type d \( -name newtx -o -name fontawesome5 \) -exec cp -r --parents {} /texmf/ \;
+  && dpkg-deb --fsys-tarfile texlive-fonts-extra_*.deb | tar -x --strip-components=5 \
+    --wildcards --exclude='*/fonts/afm' --exclude='*/fonts/opentype' \
+    '*/texmf-dist/fonts/*/newtx' '*/texmf-dist/tex/*/newtx' \
+    '*/texmf-dist/fonts/*/newtxtt' '*/texmf-dist/tex/*/newtxtt' \
+    '*/texmf-dist/fonts/*/fontawesome5' '*/texmf-dist/tex/*/fontawesome5' \
+    '*/texmf-dist/fonts/*/newpx/zplsups-ts1.enc' \
+  && rm -rf texlive-fonts-extra_*.deb /var/lib/apt/lists/*
 
 FROM node AS compiler
 ARG DEBIAN_FRONTEND=noninteractive
@@ -58,7 +61,7 @@ RUN apt-get update \
     texlive-latex-recommended texlive-latex-extra texlive-fonts-recommended texlive-science texlive-lang-polish texlive-bibtex-extra texlive-plain-generic \
   && rm -rf /var/lib/apt/lists/*
 COPY --from=extra-fonts /texmf /usr/local/share/texmf
-RUN mktexlsr /usr/local/share/texmf && updmap-sys --enable Map=newtx.map --enable Map=fontawesome5.map
+RUN mktexlsr /usr/local/share/texmf && updmap-sys --enable Map=newtx.map --enable Map=newtxtt.map --enable Map=fontawesome5.map
 COPY --from=deps /app /app
 COPY --from=build /app/packages/shared/src /app/packages/shared/src
 COPY --from=build /app/apps/compiler/dist /app/apps/compiler/dist
