@@ -337,6 +337,27 @@ describe("cross-project isolation", () => {
     }
   });
 
+  test("a PDF delta is only made against a PDF served from the same project", async () => {
+    const { pdfHash } = await compileProject(users.owner, projectId);
+    const own = await createProject(users.stranger);
+    expect((await compileProject(users.stranger, own)).pdfHash).toBe(pdfHash);
+    const get = (user: User, project: string) =>
+      request(user, {
+        method: "GET",
+        url: `/api/projects/${project}/pdf/${pdfHash}`,
+        headers: {
+          "accept-encoding": "gzip, dcz",
+          "available-dictionary": `:${Buffer.from(pdfHash!, "hex").toString("base64")}:`,
+        },
+      });
+
+    await get(users.owner, projectId);
+    expect((await get(users.owner, projectId)).headers["content-encoding"]).toBe("dcz");
+    const foreign = await get(users.stranger, own);
+    expect(foreign.statusCode).toBe(200);
+    expect(foreign.headers["content-encoding"]).toBeUndefined();
+  });
+
   test("compile input comes from the server's doc, not the request", async () => {
     createFile(docs.get(projectId)!, "server-side.tex", "from server");
     const res = await request(users.owner, {

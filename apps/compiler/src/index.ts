@@ -8,7 +8,7 @@ import {
 } from "@backslash/shared";
 import { Worker } from "bullmq";
 import { mkdir } from "node:fs/promises";
-import { cleanupOldCompiles } from "./cleanup.ts";
+import { cleanupOldCompiles, trimToSize } from "./cleanup.ts";
 import { compileJob } from "./compile.ts";
 import { env } from "./config.ts";
 import { valkey } from "./lib/valkey.ts";
@@ -52,12 +52,15 @@ pdfWorker.on("error", (err) => {
   console.error("pdf worker error:", err);
 });
 
-const CACHE_TTL_MS = 15 * 60_000;
+const CACHE_TTL_MS = 3 * 24 * 60 * 60_000;
+const CACHE_MAX_BYTES = 2 * 1024 * 1024 * 1024;
 
 const runCleanup = () =>
   Promise.all([
     cleanupOldCompiles(env.COMPILE_DIR, env.COMPILE_TTL_MS),
-    cleanupOldCompiles(env.CACHE_DIR, CACHE_TTL_MS),
+    cleanupOldCompiles(env.CACHE_DIR, CACHE_TTL_MS).then(() =>
+      trimToSize(env.CACHE_DIR, CACHE_MAX_BYTES),
+    ),
   ]).catch((err) => console.error("cleanup failed:", err));
 await runCleanup();
 const cleanupTimer = setInterval(runCleanup, 5 * 60_000);
