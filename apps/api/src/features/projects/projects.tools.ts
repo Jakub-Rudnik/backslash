@@ -18,7 +18,7 @@ import {
 } from "./projects.service.ts";
 
 function projectUrl(publicUrl: string, projectId: string): string {
-  return `${publicUrl.replace(/\/+$/, "")}/projects/${projectId}`;
+  return `${publicUrl.replace(/\/+$/, "")}/p/${projectId}`;
 }
 
 const DEFAULT_LIST_LIMIT = 30;

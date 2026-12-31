@@ -42,7 +42,7 @@ function truncateUtf8(text: string, maxBytes: number): string {
 }
 
 function projectUrl(publicUrl: string, projectId: string): string {
-  return `${publicUrl.replace(/\/+$/, "")}/projects/${projectId}`;
+  return `${publicUrl.replace(/\/+$/, "")}/p/${projectId}`;
 }
 
 export function formatErrorsWithContext(

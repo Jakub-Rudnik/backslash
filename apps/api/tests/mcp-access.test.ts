@@ -900,7 +900,7 @@ describe("MCP tools, resources, and prompt flows", () => {
       expect(isToolError(compileOk)).toBe(false);
       const compileOkText = callText(compileOk);
       expect(compileOkText).toContain("outcome: success");
-      expect(compileOkText).toContain(`open:http://localhost:5173/projects/${latexProjectId}`);
+      expect(compileOkText).toContain(`open:http://localhost:5173/p/${latexProjectId}`);
       expect(progressEvents.length).toBeGreaterThan(0);
 
       const noLogResult = callText(
@@ -1325,7 +1325,7 @@ describe("MCP v1.1 tools: PDF inspection, SyncTeX, duplicate_project, set_markdo
       expect(okText).toContain("type:latex");
       expect(okText).toContain("main:main.tex");
       expect(okText).toContain("name:Copied Paper");
-      expect(okText).toContain("open:http://localhost:5173/projects/");
+      expect(okText).toContain("open:http://localhost:5173/p/");
 
       const overQuota = await client.callTool({
         name: "duplicate_project",
