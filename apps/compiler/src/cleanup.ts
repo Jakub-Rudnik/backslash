@@ -38,7 +38,8 @@ export async function trimToSize(root: string, maxBytes: number) {
   const newestFirst = (await listDirs(root)).toSorted((a, b) => b.mtimeMs - a.mtimeMs);
   let total = 0;
   for (const { path } of newestFirst) {
-    total += await sizeOf(path).catch(() => 0);
-    if (total > maxBytes) await rm(path, { recursive: true, force: true });
+    const size = await sizeOf(path).catch(() => 0);
+    if (total + size > maxBytes) await rm(path, { recursive: true, force: true });
+    else total += size;
   }
 }

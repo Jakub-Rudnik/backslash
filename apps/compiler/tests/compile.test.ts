@@ -105,3 +105,23 @@ test("trimming keeps the most recently used directories", async () => {
     await rm(root, { recursive: true, force: true });
   }
 });
+
+test("an oversized cache doesn't evict older ones that still fit", async () => {
+  const root = await mkdtemp(join(tmpdir(), "backslash-trim-test-"));
+  try {
+    for (const [name, size, ageMs] of [
+      ["newest", 400, 0],
+      ["oversized", 900, 1000],
+      ["oldest", 400, 2000],
+    ] as const) {
+      await mkdir(join(root, name));
+      await writeFile(join(root, name, "output.aux"), "x".repeat(size));
+      const usedAt = new Date(Date.now() - ageMs);
+      await utimes(join(root, name), usedAt, usedAt);
+    }
+    await trimToSize(root, 1000);
+    expect((await readdir(root)).toSorted()).toEqual(["newest", "oldest"]);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
