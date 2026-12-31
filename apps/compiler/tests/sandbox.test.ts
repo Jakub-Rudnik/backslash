@@ -74,6 +74,25 @@ describe.skipIf(!available)("compile sandbox", () => {
     expect(Date.now() - started).toBeLessThan(5000);
   });
 
+  test("runaway macros hit TeX's own limits instead of the host's", async () => {
+    for (const body of [
+      "\\def\\a{\\a\\a}\\a",
+      "\\def\\x{aaaaaaaaaa}\\loop\\edef\\x{\\x\\x}\\iftrue\\repeat",
+    ]) {
+      await rm(join(output, "output.log"), { force: true });
+      const { run, log } = await compile(body);
+      expect(run.timedOut).toBe(false);
+      expect(run.code).not.toBe(0);
+      expect(log).toContain("TeX capacity exceeded");
+    }
+  });
+
+  test("can't run shell commands", async () => {
+    const { run } = await compile("\\immediate\\write18{touch pwned.txt}Hello");
+    expect(run.code).toBe(0);
+    expect(await readdir(output)).not.toContain("pwned.txt");
+  });
+
   test("reuses the project's build cache", async () => {
     const body = "\\tableofcontents\\section{One}";
     expect((await compile(body)).run.code).toBe(0);
