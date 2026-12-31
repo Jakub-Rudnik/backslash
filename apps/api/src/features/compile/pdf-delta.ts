@@ -7,6 +7,7 @@ import { MB } from "../../lib/usage.ts";
 const compress = promisify(zstdCompress);
 
 const MAX_DELTA_SOURCE = 32 * MB;
+const MAX_DELTA_RATIO = 0.5;
 const MIN_BROWSER_WINDOW = 8 * MB;
 const DCZ_MAGIC = Buffer.from([0x5e, 0x2a, 0x4d, 0x18, 0x20, 0, 0, 0]);
 const AVAILABLE_DICTIONARY = /^:([A-Za-z0-9+/]{43}=):$/;
@@ -76,5 +77,6 @@ async function compressDelta(dictionary: Dictionary, target: Target): Promise<Bu
       [constants.ZSTD_c_hashLog]: hashLogCovering(base.size),
     },
   });
+  if (delta.length > target.size * MAX_DELTA_RATIO) return null;
   return Buffer.concat([DCZ_MAGIC, Buffer.from(dictionary.hash, "hex"), delta]);
 }

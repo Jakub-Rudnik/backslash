@@ -10,6 +10,7 @@ import workerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 GlobalWorkerOptions.workerSrc = workerUrl;
 
 const MIN_PROGRESSIVE_SIZE = 512 * 1024;
+const RANGE_RETRY_DELAYS_MS = [500, 2000];
 
 let sharedWorker: PDFWorker | null = null;
 
@@ -45,9 +46,12 @@ class PdfDownload extends PDFDataRangeTransport {
   async stream(body: ReadableStream<Uint8Array>) {
     try {
       const reader = body.getReader();
+      let received = 0;
       for (let chunk = await reader.read(); !chunk.done; chunk = await reader.read()) {
+        received += chunk.value.byteLength;
         this.onDataProgressiveRead(chunk.value);
       }
+      if (received < this.length) throw new Error("The PDF download ended early");
       this.onDataProgressiveDone();
     } catch (err) {
       this.#streamError = err;
@@ -56,7 +60,7 @@ class PdfDownload extends PDFDataRangeTransport {
   }
 
   override requestDataRange(begin: number, end: number) {
-    void this.#fetchRange(begin, end).catch(() => {
+    void this.#fetchRangeWithRetries(begin, end).catch(() => {
       this.#rangeFailed = true;
       this.#reportMissingData();
     });
@@ -64,6 +68,17 @@ class PdfDownload extends PDFDataRangeTransport {
 
   override abort() {
     this.#controller.abort();
+  }
+
+  async #fetchRangeWithRetries(begin: number, end: number) {
+    for (const delay of RANGE_RETRY_DELAYS_MS) {
+      try {
+        return await this.#fetchRange(begin, end);
+      } catch {
+        await new Promise((resolve) => setTimeout(resolve, delay));
+      }
+    }
+    return this.#fetchRange(begin, end);
   }
 
   async #fetchRange(begin: number, end: number) {

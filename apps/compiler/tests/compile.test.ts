@@ -84,6 +84,25 @@ describe.skipIf(!available)("project build cache", () => {
     expect((await compile(id, source(`${body}!`, HYPERREF))).status).toBe("error");
     expect((await compile(id, source(`${body}!`, HYPERREF))).status).toBe("success");
   });
+
+  test("is dropped when a build without it fails differently", async () => {
+    const id = "poisonedcache002";
+    const body = "\\makeatletter\\ifdefined\\poison\\nope\\fi\\makeatother Hi";
+    expect((await compile(id, source(body, HYPERREF))).status).toBe("success");
+    await writeFile(join(root, "cache", id, "output.aux"), "\\relax\\gdef\\poison{}\n");
+
+    expect((await compile(id, source(`${body}!`, HYPERREF))).status).toBe("error");
+    expect((await compile(id, source(`${body}\n\\typo`, HYPERREF))).status).toBe("error");
+    expect((await compile(id, source(`${body}!`, HYPERREF))).status).toBe("success");
+  });
+
+  test("outlives the same mistake made twice", async () => {
+    const id = "samemistake00001";
+    expect((await compile(id, source("Hi"))).status).toBe("success");
+    expect((await compile(id, source("Hi \\typo"))).status).toBe("error");
+    expect((await compile(id, source("Hi \\typo"))).status).toBe("error");
+    expect(await cached(id)).toContain("output.aux");
+  });
 });
 
 test("trimming keeps the most recently used directories", async () => {

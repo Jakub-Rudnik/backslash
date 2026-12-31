@@ -1,6 +1,7 @@
 import { ProjectId, type CompileJobData, type CompileResult } from "@backslash/shared";
 import { copyFile, mkdir, readFile, rm, stat, utimes, writeFile } from "node:fs/promises";
 import { dirname, join, resolve, sep } from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import { saveCache } from "./cache.ts";
 import { env } from "./config.ts";
 import { parseLog } from "./parse-log.ts";
@@ -87,7 +88,9 @@ export async function compileJob(
     }
     suspectCaches.delete(projectId);
     const clean = await build(null);
-    if (!isLatexError(clean)) await updateCache(clean, outputDir, cacheDir, files, jobId);
+    const sameError =
+      isLatexError(clean) && isDeepStrictEqual(clean.result.errors[0], first.result.errors[0]);
+    if (!sameError) await updateCache(clean, outputDir, cacheDir, files, jobId);
     return clean.run.timedOut ? first.result : clean.result;
   } catch (err) {
     if (!(err instanceof MissingBlobError)) throw err;

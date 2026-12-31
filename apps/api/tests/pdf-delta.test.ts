@@ -43,12 +43,17 @@ describe("PDF delta", () => {
     expect(await pdfDelta(missing, { path: join(dir, "next"), size: 10 })).toBeNull();
   });
 
+  test("falls back to the whole PDF when a delta would save little", async () => {
+    expect(await delta(randomBytes(1024 * 1024), randomBytes(1024 * 1024))).toBeNull();
+  });
+
   test("shares work between viewers and caps how many deltas run at once", async () => {
+    const shared = randomBytes(200_000);
     const pdfs = await Promise.all(
       ["a", "b", "c", "d"].map(async (name) => {
         const path = join(dir, name);
-        await writeFile(path, randomBytes(200_000));
-        return { path, hash: "0".repeat(64), size: 200_000 };
+        await writeFile(path, Buffer.concat([Buffer.from(name), shared]));
+        return { path, hash: "0".repeat(64), size: shared.length + 1 };
       }),
     );
     const [a, b, c, d] = pdfs;
