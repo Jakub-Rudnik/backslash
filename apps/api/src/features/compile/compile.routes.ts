@@ -11,6 +11,7 @@ import { rateLimit } from "../../lib/rate-limit.ts";
 import { blobExists, blobPath } from "../blobs/blob.store.ts";
 import { parseByteRange } from "./byte-range.ts";
 import type { CompileScheduler } from "./compile.scheduler.ts";
+import { offeredDictionary, pdfDelta, servedPdfs } from "./pdf-delta.ts";
 
 export type CompileRoutesOptions = {
   db: Db;
@@ -50,6 +51,8 @@ export async function compileRoutes(
     return project?.pdfHash === pdfHash ? project : null;
   }
 
+  const served = servedPdfs();
+
   app.route({
     method: ["GET", "HEAD"],
     url: "/projects/:id/pdf/:hash",
@@ -69,7 +72,21 @@ export async function compileRoutes(
       if (range === "unsatisfiable") {
         return reply.code(416).header("Content-Range", `bytes */${size}`).send();
       }
-      reply.type("application/pdf").header("Cache-Control", "private, max-age=31536000, immutable");
+      reply
+        .type("application/pdf")
+        .header("Cache-Control", "private, max-age=31536000, immutable")
+        .header("Vary", "Accept-Encoding, Available-Dictionary")
+        .header("Use-As-Dictionary", `match="/api/projects/${access.projectId}/pdf/*"`);
+      if (req.method === "GET" && !range) {
+        const { "available-dictionary": available, "accept-encoding": encodings } = req.headers;
+        const known = offeredDictionary(available, encodings);
+        const delta =
+          known && served.has(access.projectId, known)
+            ? await pdfDelta({ path: blobPath(blobDir, known), hash: known }, { path, size })
+            : null;
+        served.add(access.projectId, hash);
+        if (delta) return reply.header("Content-Encoding", "dcz").send(delta);
+      }
       const { start, end } = range ?? { start: 0, end: size - 1 };
       if (range) reply.code(206).header("Content-Range", `bytes ${start}-${end}/${size}`);
       reply.header("Content-Length", end - start + 1);

@@ -69,7 +69,7 @@ function baseBwrapArgs() {
   ];
 }
 
-function bwrapArgs(inputDir: string, cacheDir: string, outputDir: string) {
+function bwrapArgs(inputDir: string, cacheDir: string | null, outputDir: string) {
   return [
     ...baseBwrapArgs(),
     "--setenv",
@@ -85,9 +85,7 @@ function bwrapArgs(inputDir: string, cacheDir: string, outputDir: string) {
     "--ro-bind",
     inputDir,
     "/in",
-    "--ro-bind-try",
-    cacheDir,
-    "/cache",
+    ...(cacheDir ? ["--ro-bind-try", cacheDir, "/cache"] : []),
     "--bind",
     outputDir,
     "/out",
@@ -131,7 +129,7 @@ export type LatexmkRun = { code: number | null; timedOut: boolean; output: strin
 
 export function runLatexmk(
   inputDir: string,
-  cacheDir: string,
+  cacheDir: string | null,
   outputDir: string,
   mainFile: string,
   timeoutMs: number,
