@@ -51,6 +51,7 @@ describe("listing completion", () => {
     "% \\lstinputlisting[la",
     `% ${"a".repeat(3000)}\\begin{lst`,
     "a \\\\lstset{la",
+    "a \\\\begin{lst",
     "\\includegraphics[wi",
     "\\begin{fig",
   ])("stays quiet in %j", (before) => {
@@ -59,6 +60,7 @@ describe("listing completion", () => {
 
   test("offers the template, on top only once a listing is being typed", () => {
     expect(labels("\\begin{lst")).toEqual(TEMPLATE);
+    expect(labels("a \\\\\\begin{lst")).toEqual(TEMPLATE);
     expect(labels("% \\begin{lstlisting}\n\\begin{lst")).toEqual(TEMPLATE);
     expect(labels("\\begin{lstlisting}\nx\n\\end{lstlisting}\n\\begin{lst")).toEqual(TEMPLATE);
     expect(labels("\\lstset{caption={A\n\n\\begin{lst")).toEqual(TEMPLATE);

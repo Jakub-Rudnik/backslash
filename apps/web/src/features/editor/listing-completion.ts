@@ -71,7 +71,7 @@ const KEYS: Record<string, string> = {
 
 const TEMPLATE_LABEL = "\\begin{lstlisting}";
 const LISTING_END = "\\end{lstlisting}";
-const COMMAND_START = /\\[a-zA-Z]+(?:\{[a-zA-Z]*)?$/;
+const COMMAND_START = /(?:^|[^\\])(?:\\\\)*(\\[a-zA-Z]+(?:\{[a-zA-Z]*)?)$/;
 const TOKEN =
   /%[^\n]*|\\(?:(begin)\s*\{lstlisting\}\s*(\[)?|lstinputlisting\s*(\[)|lstset\s*(\{)|[^])/g;
 const OPTION_TOKEN = /%[^\n]*|\\[^]|\n[ \t]*\n|[{}\],]/g;
@@ -170,7 +170,7 @@ export function listingCompletionSource(context: CompletionContext): CompletionR
     return { from: context.pos - found.typed.length, options, validFor: WORD };
   }
 
-  const typed = COMMAND_START.exec(before.slice(-TEMPLATE_LABEL.length))?.[0];
+  const typed = COMMAND_START.exec(before.slice(before.lastIndexOf("\n") + 1))?.[1];
   if (!typed || !TEMPLATE_LABEL.startsWith(typed)) return null;
   return {
     from: context.pos - typed.length,
