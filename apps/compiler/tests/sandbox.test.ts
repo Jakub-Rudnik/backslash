@@ -79,6 +79,7 @@ describe.skipIf(!available)("compile sandbox", () => {
       "\\def\\a{\\a\\a}\\a",
       "\\def\\x{aaaaaaaaaa}\\loop\\edef\\x{\\x\\x}\\iftrue\\repeat",
     ]) {
+      await rm(join(output, "output.log"), { force: true });
       const { run, log } = await compile(body);
       expect(run.timedOut).toBe(false);
       expect(run.code).not.toBe(0);

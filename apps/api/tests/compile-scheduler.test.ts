@@ -13,14 +13,14 @@ const ann = { id: "u1", name: "Ann" };
 const bob = { id: "u2", name: "Bob" };
 const cid = { id: "u3", name: "Cid" };
 
-function setup() {
+function setup(onError: (context: unknown, message: string) => void = () => {}) {
   let seq = 0;
   let state = "v1";
   const runs: Run[] = [];
   const published: SharedBuild[] = [];
   const savedLogs: Array<{ projectId: string; seq: number; log: string }> = [];
   const records: CompileRecord[] = [];
-  const log = { error: () => {} } as never;
+  const log = { error: onError } as never;
 
   const scheduler = compileScheduler({
     nextSeq: async (projectId) => (projectId === "missing" ? null : ++seq),
@@ -118,6 +118,49 @@ test("one user's projects compile one after another without holding up others", 
   await expect.poll(() => runs.length).toBe(4);
   runs[3]!.finish();
   await expect.poll(() => published.length).toBe(4);
+});
+
+test("a project waiting for its user's turn compiles once, with the latest state", async () => {
+  const { scheduler, runs, published, edit } = setup();
+  await scheduler.request("p1", ann);
+  await expect.poll(() => runs.length).toBe(1);
+  const first = scheduler.request("p2", ann);
+  edit("v2");
+  const second = scheduler.request("p2", ann);
+  expect(await second).toBe(await first);
+
+  runs[0]!.finish();
+  await expect.poll(() => runs.length).toBe(2);
+  expect(runs[1]!.state).toBe("v2");
+  runs[1]!.finish();
+  await expect.poll(() => published.length).toBe(2);
+  expect(scheduler.isRunning("p2")).toBe(false);
+  expect(runs).toHaveLength(2);
+});
+
+test("a collaborator doesn't wait for another user's projects", async () => {
+  const { scheduler, runs, published } = setup();
+  await scheduler.request("p1", ann);
+  await scheduler.request("p2", ann);
+  const seq = await scheduler.request("shared", ann);
+  await expect.poll(() => runs.length).toBe(1);
+
+  expect(await scheduler.request("shared", bob)).toBe(seq);
+  await expect.poll(() => runs.length).toBe(2);
+  runs[1]!.finish();
+  await expect.poll(() => published.map((b) => [b.seq, b.by])).toEqual([[seq, "Bob"]]);
+});
+
+test("a crashed run doesn't block the user's other projects", async () => {
+  const { scheduler, runs } = setup((_context, message) => {
+    if (message === "compile failed") throw new Error("logger failed");
+  });
+  await scheduler.request("p1", ann);
+  await scheduler.request("p2", ann);
+  await expect.poll(() => runs.length).toBe(1);
+  runs[0]!.finish(new Error("worker crashed"));
+  await expect.poll(() => runs.length).toBe(2);
+  expect(scheduler.isRunning("p1")).toBe(false);
 });
 
 test("failures are published as error results and don't block the next compile", async () => {

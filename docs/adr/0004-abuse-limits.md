@@ -12,7 +12,7 @@ Anyone can sign up. Without limits one account (or a script) can fill the disk w
 - **One counter store in Valkey**, fixed windows keyed by user (or IP when signed out). The API and Better Auth use the same store, so limits survive restarts and hold across instances.
 - **Auth, per IP:** 10 sign-ins per minute, 10 sign-ups per hour, 3 password reset mails per minute. The API passes the client IP to Better Auth in its own header and overwrites whatever the client sent, so it can't be spoofed.
 - **API, per user:** 600 requests per minute overall, 20 compiles per minute, 300 uploads per minute, 30 new projects and 60 invite links per hour, 20 invite uses per minute.
-- **Compiles:** at most one running compile per user across all their projects; the rest wait their turn in the API, so documents that loop until the timeout can't take every worker. The compiler container has fixed memory, CPU and process caps on top of the per-compile sandbox limits (ADR 1).
+- **Compiles:** at most one running compile per user across all their projects; the rest wait in the API's memory (one API instance, as in ADR 2). A waiting project starts as soon as anyone who asked for it has no compile running, so documents that loop until the timeout can't take every worker. The compiler container has memory, CPU and process caps on top of the per-compile sandbox limits (ADR 1).
 - **Quotas:** 100 owned projects and 1 GB of uploaded files per user (configurable). Uploads count against the project owner, whoever uploads them, and each file counts once.
 - **Collab:** at most 20 WebSocket connections per user. A doc over 50 MB becomes read-only, so the database can't be filled through edits.
 

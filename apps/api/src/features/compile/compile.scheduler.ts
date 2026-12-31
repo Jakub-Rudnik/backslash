@@ -25,8 +25,7 @@ export type SchedulerDeps = {
   log: FastifyBaseLogger;
 };
 
-type Pending = { seq: Promise<number | null>; by: Requester };
-type ProjectQueue = { pending: Pending | null };
+type Pending = { seq: Promise<number | null>; requesters: Requester[] };
 type Waiter = {
   seq: number;
   resolve: (build: SharedBuild | null) => void;
@@ -43,20 +42,11 @@ export function compileScheduler({
   record,
   log,
 }: SchedulerDeps) {
-  const queues = new Map<string, ProjectQueue>();
+  const waiting = new Map<string, Pending>();
+  const running = new Set<string>();
+  const busyUsers = new Set<string>();
   const latestBuilds = new Map<string, SharedBuild>();
   const waiters = new Map<string, Set<Waiter>>();
-  const userTurns = new Map<string, Promise<void>>();
-
-  async function inUserTurn(userId: string, task: () => Promise<void>) {
-    const turn = (userTurns.get(userId) ?? Promise.resolve()).then(task);
-    userTurns.set(userId, turn);
-    try {
-      await turn;
-    } finally {
-      if (userTurns.get(userId) === turn) userTurns.delete(userId);
-    }
-  }
 
   function notifyWaiters(projectId: string, build: SharedBuild) {
     const prev = latestBuilds.get(projectId);
@@ -133,32 +123,40 @@ export function compileScheduler({
     notifyWaiters(projectId, build);
   }
 
-  async function drain(projectId: string, queue: ProjectQueue) {
-    while (queue.pending) {
-      const { seq, by } = queue.pending;
-      queue.pending = null;
-      const number = await seq.catch((err: unknown) => {
-        log.error({ err, projectId }, "compile number failed");
-        return null;
-      });
-      if (number !== null) await inUserTurn(by.id, () => compile(projectId, number, by));
+  async function run(projectId: string, seq: Pending["seq"], by: Requester) {
+    running.add(projectId);
+    busyUsers.add(by.id);
+    try {
+      const number = await seq;
+      if (number !== null) await compile(projectId, number, by);
+    } catch (err) {
+      log.error({ err, projectId }, "compile run failed");
+    } finally {
+      running.delete(projectId);
+      busyUsers.delete(by.id);
+      startWaiting();
     }
-    queues.delete(projectId);
+  }
+
+  function startWaiting() {
+    for (const [projectId, { seq, requesters }] of waiting) {
+      if (running.has(projectId)) continue;
+      const by = requesters.find(({ id }) => !busyUsers.has(id));
+      if (!by) continue;
+      waiting.delete(projectId);
+      void run(projectId, seq, by);
+    }
   }
 
   return {
     request(projectId: string, by: Requester): Promise<number | null> {
-      let queue = queues.get(projectId);
-      if (queue?.pending) return queue.pending.seq;
-
-      const pending = { seq: nextSeq(projectId), by };
-      if (queue) {
-        queue.pending = pending;
-      } else {
-        queue = { pending };
-        queues.set(projectId, queue);
-        void drain(projectId, queue);
+      let pending = waiting.get(projectId);
+      if (!pending) {
+        pending = { seq: nextSeq(projectId), requesters: [] };
+        waiting.set(projectId, pending);
       }
+      if (!pending.requesters.some(({ id }) => id === by.id)) pending.requesters.push(by);
+      startWaiting();
       return pending.seq;
     },
 
@@ -179,7 +177,7 @@ export function compileScheduler({
     },
 
     isRunning(projectId: string): boolean {
-      return queues.has(projectId);
+      return running.has(projectId) || waiting.has(projectId);
     },
   };
 }
