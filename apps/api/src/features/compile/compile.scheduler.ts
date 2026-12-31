@@ -25,7 +25,11 @@ export type SchedulerDeps = {
   log: FastifyBaseLogger;
 };
 
-type Pending = { seq: Promise<number | null>; requesters: Requester[] };
+type Pending = {
+  seq: Promise<number | null>;
+  number: number | null;
+  requesters: Requester[];
+};
 type Waiter = {
   seq: number;
   resolve: (build: SharedBuild | null) => void;
@@ -123,12 +127,11 @@ export function compileScheduler({
     notifyWaiters(projectId, build);
   }
 
-  async function run(projectId: string, seq: Pending["seq"], by: Requester) {
+  async function run(projectId: string, seq: number, by: Requester) {
     running.add(projectId);
     busyUsers.add(by.id);
     try {
-      const number = await seq;
-      if (number !== null) await compile(projectId, number, by);
+      await compile(projectId, seq, by);
     } catch (err) {
       log.error({ err, projectId }, "compile run failed");
     } finally {
@@ -139,22 +142,35 @@ export function compileScheduler({
   }
 
   function startWaiting() {
-    for (const [projectId, { seq, requesters }] of waiting) {
-      if (running.has(projectId)) continue;
+    for (const [projectId, { number, requesters }] of waiting) {
+      if (number === null || running.has(projectId)) continue;
       const by = requesters.find(({ id }) => !busyUsers.has(id));
       if (!by) continue;
       waiting.delete(projectId);
-      void run(projectId, seq, by);
+      void run(projectId, number, by);
     }
+  }
+
+  function enqueue(projectId: string) {
+    const pending: Pending = { seq: nextSeq(projectId), number: null, requesters: [] };
+    waiting.set(projectId, pending);
+    pending.seq.then(
+      (number) => {
+        pending.number = number;
+        if (number === null) waiting.delete(projectId);
+        startWaiting();
+      },
+      (err: unknown) => {
+        waiting.delete(projectId);
+        log.error({ err, projectId }, "compile number failed");
+      },
+    );
+    return pending;
   }
 
   return {
     request(projectId: string, by: Requester): Promise<number | null> {
-      let pending = waiting.get(projectId);
-      if (!pending) {
-        pending = { seq: nextSeq(projectId), requesters: [] };
-        waiting.set(projectId, pending);
-      }
+      const pending = waiting.get(projectId) ?? enqueue(projectId);
       if (!pending.requesters.some(({ id }) => id === by.id)) pending.requesters.push(by);
       startWaiting();
       return pending.seq;
