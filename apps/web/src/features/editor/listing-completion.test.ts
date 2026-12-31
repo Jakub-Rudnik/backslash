@@ -22,6 +22,12 @@ describe("listing completion", () => {
       used: [],
     });
     expect(findListingOption("\\lstset{basicstyle={\\ttfamily}, num")?.typed).toBe("num");
+    expect(findListingOption("\\lstset{basicstyle={\\color{red}\\small}, num")).toEqual({
+      key: null,
+      typed: "num",
+      used: ["basicstyle"],
+    });
+    expect(findListingOption(`\\lstset{a={${"{x} ".repeat(400)}`)).toBeNull();
   });
 
   test("stays quiet inside values, code, comments and other commands", () => {

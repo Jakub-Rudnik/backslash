@@ -67,7 +67,8 @@ const KEYS: Record<string, string> = {
 };
 
 const LOOKBEHIND = 2000;
-const GROUP = String.raw`\{[^{}]*\}`;
+const GROUP = String.raw`\{(?:\{(?:\{[^{}]*\}|[^{}])*\}|[^{}])*\}`;
+const GROUPS = new RegExp(GROUP, "g");
 const BRACKET_OPTIONS = new RegExp(
   String.raw`\\(?:begin\s*\{lstlisting\}|lstinputlisting)\s*\[((?:${GROUP}|[^\]{}])*)$`,
 );
@@ -89,7 +90,7 @@ export function findListingOption(before: string): ListingOptionContext | null {
   if (inComment(before)) return null;
   const match = BRACKET_OPTIONS.exec(before) ?? LSTSET_OPTIONS.exec(before);
   if (!match || match[1]!.trimEnd().endsWith("}")) return null;
-  const parts = match[1]!.replace(/\{[^{}]*\}/g, "").split(",");
+  const parts = match[1]!.replace(GROUPS, "").split(",");
   const current = parts.pop()!.trimStart();
   const used = parts.map((part) => part.split("=")[0]!.trim()).filter(Boolean);
   const equals = current.indexOf("=");
