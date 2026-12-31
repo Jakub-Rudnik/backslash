@@ -1,6 +1,7 @@
 import { ProjectId, type CompileJobData, type CompileResult } from "@backslash/shared";
-import { copyFile, mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, readFile, rm, stat, utimes, writeFile } from "node:fs/promises";
 import { dirname, join, resolve, sep } from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import { saveCache } from "./cache.ts";
 import { env } from "./config.ts";
 import { parseLog } from "./parse-log.ts";
@@ -8,9 +9,23 @@ import { INPUT_TOO_LARGE, OUTPUT, OUTPUT_FAILED, runLatexmk, type LatexmkRun } f
 
 const MAX_LOG_LENGTH = 200_000;
 
+type Build = { run: LatexmkRun; result: CompileResult };
+
+const suspectCaches = new Set<string>();
+
 async function exists(path: string) {
   try {
     await stat(path);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function markUsed(cacheDir: string) {
+  const now = new Date();
+  try {
+    await utimes(cacheDir, now, now);
     return true;
   } catch {
     return false;
@@ -45,14 +60,38 @@ export async function compileJob(
   const outputDir = resolve(env.COMPILE_DIR, jobId);
   const inputDir = `${outputDir}.input`;
   const cacheDir = resolve(env.CACHE_DIR, ProjectId.parse(projectId));
-  await mkdir(outputDir, { recursive: true });
+  const deadline = Date.now() + env.COMPILE_TIMEOUT_MS;
+
+  async function build(cache: string | null): Promise<Build> {
+    await rm(outputDir, { recursive: true, force: true });
+    await mkdir(outputDir, { recursive: true });
+    const timeoutMs = Math.max(1, deadline - Date.now());
+    const run = await runLatexmk(inputDir, cache, outputDir, mainFile, timeoutMs);
+    return { run, result: await readResult(outputDir, files, run) };
+  }
+
   try {
     await mkdir(inputDir, { recursive: true });
     await writeFiles(inputDir, files);
-    const run = await runLatexmk(inputDir, cacheDir, outputDir, mainFile, env.COMPILE_TIMEOUT_MS);
-    const result = await readResult(outputDir, files, run);
-    await updateCache(result, outputDir, cacheDir, files, jobId);
-    return result;
+    const cached = await markUsed(cacheDir);
+    const first = await build(cached ? cacheDir : null);
+    if (!cached || !isLatexError(first)) {
+      await updateCache(first, outputDir, cacheDir, files, jobId);
+      suspectCaches.delete(projectId);
+      return first.result;
+    }
+
+    const blameCache = suspectCaches.has(projectId) || !first.result.errors[0]?.file;
+    if (!blameCache) {
+      suspectCaches.add(projectId);
+      return first.result;
+    }
+    suspectCaches.delete(projectId);
+    const clean = await build(null);
+    const sameError =
+      isLatexError(clean) && isDeepStrictEqual(clean.result.errors[0], first.result.errors[0]);
+    if (!sameError) await updateCache(clean, outputDir, cacheDir, files, jobId);
+    return clean.run.timedOut ? first.result : clean.result;
   } catch (err) {
     if (!(err instanceof MissingBlobError)) throw err;
     return {
@@ -65,8 +104,17 @@ export async function compileJob(
   }
 }
 
+function isLatexError({ run, result }: Build) {
+  return (
+    result.status === "error" &&
+    !run.timedOut &&
+    run.code !== INPUT_TOO_LARGE &&
+    run.code !== OUTPUT_FAILED
+  );
+}
+
 async function updateCache(
-  result: CompileResult,
+  { result }: Build,
   outputDir: string,
   cacheDir: string,
   files: CompileJobData["files"],
